@@ -61,6 +61,7 @@
       <input type="number" id="lineHeight" value="30" min="16" max="64">
     </label>
     <div class="checks">
+      <label><input type="checkbox" id="compact" checked> compact layout</label>
       <label><input type="checkbox" id="dec1"> bold</label>
       <label><input type="checkbox" id="dec2"> inverse</label>
       <label><input type="checkbox" id="dec4"> strike</label>
@@ -335,21 +336,76 @@ function simTimed() {
   feed(2);
 }
 
+function compactTime(t) {
+  // "%d.%m. %H:%M"
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
+  if (!m) return t;
+  return `${m[3]}.${m[2]}. ${m[4]}:${m[5]}`;
+}
+
 function printMessage(sender, timeStr, body) {
-  // printTextMessage(): exact order
-  //   println("----------------"); print("From: "); [inverse toggle] println(sender);
-  //   applyPrinterSettings(); print("Time: "); println(time);
-  //   printStyledText(body); feed(2);
-  println('----------------');
-  // decorations&0x02 (inverse) ? inverseOff() : inverseOn()  -> sender drawn inverted
-  // only when the global inverse setting is OFF. "From: " is already on paper
-  // in the current style; the inverse flag applies to the sender text.
   const s = settings();
-  const senderInverse = !s.inverse;
-  drawFromLine(sender, s, senderInverse);
-  println('Time: ' + timeStr); // applyPrinterSettings() restores style first
-  println(body);
-  feed(2);
+  if (!document.getElementById('compact').checked) {
+    // --- old layout (pre-rework printTextMessage) ---
+    println('----------------');
+    drawFromLine(sender, s, !s.inverse);
+    println('Time: ' + timeStr);
+    println(body);
+    feed(2);
+    return;
+  }
+  // --- compact layout proposal ---
+  // One font-B header line: [ inverted " Sender " ] dd.mm. HH:MM
+  // Body: word-wrapped at chars/line (no mid-word splits), feed(1).
+  const time = compactTime(timeStr);
+  const max = charsPerLineB(); // header uses font B
+  let snd = sender || '?';
+  if (snd.length > max - time.length - 2) snd = snd.slice(0, max - time.length - 2);
+  drawHeaderCompact(snd, time, s);
+  // body: firmware wrapText (word wrap), reversed order when upside-down
+  let lines = wrapText(body, charsPerLine());
+  if (s.upsideDown) lines.reverse();
+  for (const l of lines) {
+    let rest = l;
+    do {
+      drawTextLine(rest.slice(0, charsPerLine()), s, s.justify);
+      rest = rest.slice(charsPerLine());
+    } while (rest.length);
+  }
+  feed(1);
+}
+
+function charsPerLineB() { return 42; }
+
+function drawHeaderCompact(sender, time, s) {
+  // font B line: inverse-padded sender, then time
+  const cw = 9 * ((s.size === 2) || s.doubleWidth ? 2 : 1);
+  const ch = 17 * (s.size >= 1 ? 2 : 1);
+  const lineH = s.lineHeight * (s.size >= 1 ? 2 : 1);
+  ensureHeight(lineH);
+  const fs = 15;
+  ctx.font = `${s.bold ? 'bold ' : ''}${fs}px "Courier New", monospace`;
+  const blocks = [{ text: ' ' + sender + ' ', inv: true }, { text: ' ' + time, inv: false }];
+  const totalW = blocks.reduce((a, b) => a + b.text.length * cw, 0);
+  let x = 0;
+  if (s.justify === 1) x = (PAPER_W - totalW) / 2;
+  else if (s.justify === 2) x = PAPER_W - totalW;
+  ctx.textBaseline = 'top';
+  for (const b of blocks) {
+    if (b.inv) { ctx.fillStyle = '#1c1c1c'; ctx.fillRect(x, y, b.text.length * cw, lineH); }
+    ctx.fillStyle = b.inv ? '#f4f2ec' : '#1c1c1c';
+    for (let i = 0; i < b.text.length; i++) {
+      const chW = ctx.measureText(b.text[i]).width;
+      const scale = Math.min(cw / chW, 1.4);
+      ctx.save();
+      ctx.translate(x + i * cw, y + (lineH - ch) / 2);
+      ctx.scale(scale, ch / fs);
+      ctx.fillText(b.text[i], 0, 0);
+      ctx.restore();
+    }
+    x += b.text.length * cw;
+  }
+  y += lineH;
 }
 
 function simMessage() {
