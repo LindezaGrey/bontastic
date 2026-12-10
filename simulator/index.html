@@ -81,6 +81,10 @@
     <button onclick="simPosition()">Position (stub)</button>
     <button onclick="simInfo()">Info line</button>
     <button class="ghost" onclick="clearPaper()">Clear paper</button>
+    <hr style="border:none;border-top:1px solid #3a3f47;margin:8px 0">
+    <button onclick="connectPrinter()" id="btnConnect">Connect real printer</button>
+    <button onclick="printToReal()" id="btnPrint" disabled>Print paper (real)</button>
+    <div class="sub" id="bleStatus" style="margin-top:4px">raw-print tunnel: not connected</div>
   </fieldset>
 
   <fieldset>
@@ -480,6 +484,81 @@ function drawCharAt(ch, x, yTop, c, fs, fill) {
   ctx.scale(scale, c.h / fs);
   ctx.fillText(ch, 0, 0);
   ctx.restore();
+}
+
+// --- real printer over Web Bluetooth (raw ESC/POS tunnel) --------------
+const SERVICE_UUID = '5a1a0001-8f19-4a86-9a9e-7b4f7f9b0002';
+const RAW_PRINT_UUID = '5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002';
+let rawChar = null;
+
+function bleStatus(msg) { document.getElementById('bleStatus').textContent = 'raw-print tunnel: ' + msg; }
+
+async function connectPrinter() {
+  if (!navigator.bluetooth) {
+    bleStatus('Web Bluetooth not available (use Chrome/Edge/Chromium)');
+    return;
+  }
+  try {
+    bleStatus('requesting device...');
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }] });
+    bleStatus('connecting gatt...');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    rawChar = await service.getCharacteristic(RAW_PRINT_UUID);
+    bleStatus('connected to ' + (device.name || 'device'));
+    device.addEventListener('gattserverdisconnected', () => {
+      rawChar = null;
+      document.getElementById('btnPrint').disabled = true;
+      bleStatus('disconnected');
+    });
+    document.getElementById('btnPrint').disabled = false;
+  } catch (err) {
+    bleStatus('failed: ' + err.message);
+  }
+}
+
+function escposFromCanvas() {
+  // crop trailing blank rows (keep 8 rows of padding)
+  const img = ctx.getImageData(0, 0, PAPER_W, canvas.height).data;
+  let lastInk = 0;
+  for (let row = 0; row < canvas.height; row++) {
+    for (let x = 0; x < PAPER_W; x++) {
+      if (img[(row * PAPER_W + x) * 4] < 128) lastInk = row;
+    }
+  }
+  const h = Math.min(canvas.height, lastInk + 1 + 8);
+  const wBytes = PAPER_W / 8;
+  const bytes = [0x1B, 0x40,              // ESC @ init
+                 0x1D, 0x76, 0x30, 0x00,  // GS v 0 (normal, single scale)
+                 wBytes & 0xFF, 0x00,
+                 h & 0xFF, (h >> 8) & 0xFF];
+  const row = new Uint8Array(wBytes);
+  for (let y2 = 0; y2 < h; y2++) {
+    row.fill(0);
+    for (let x = 0; x < PAPER_W; x++) {
+      if (img[(y2 * PAPER_W + x) * 4] < 128) row[x >> 3] |= 0x80 >> (x & 7);
+    }
+    bytes.push(...row);
+  }
+  bytes.push(0x0A, 0x0A); // small tail feed
+  return Uint8Array.from(bytes);
+}
+
+async function printToReal() {
+  if (!rawChar) { bleStatus('not connected'); return; }
+  const data = escposFromCanvas();
+  bleStatus(`printing ${data.length} bytes...`);
+  try {
+    const chunkSize = 480; // < MTU-3 (NimBLE MTU 512)
+    for (let off = 0; off < data.length; off += chunkSize) {
+      const sub = data.subarray(off, Math.min(off + chunkSize, data.length));
+      await rawChar.writeValueWithResponseTo(sub);
+      await new Promise(r => setTimeout(r, 30)); // let the 9600-baud UART drain
+    }
+    bleStatus('printed ' + data.length + ' bytes');
+  } catch (err) {
+    bleStatus('print failed: ' + err.message);
+  }
 }
 
 function simPosition() {

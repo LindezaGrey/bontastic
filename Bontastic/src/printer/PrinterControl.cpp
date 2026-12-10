@@ -70,6 +70,7 @@ static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *rawPrintUuid = "5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002";
 
 static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
@@ -77,6 +78,7 @@ static NimBLECharacteristic *meshLinkCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
+static NimBLECharacteristic *rawPrintCharacteristic;
 static bool lastMeshLink;
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
@@ -696,6 +698,23 @@ class BitmapCallbacks : public NimBLECharacteristicCallbacks
 
 static BitmapCallbacks bitmapCallbacks;
 
+// Raw ESC/POS tunnel: bytes written here go straight to the printer UART.
+// Used by external tools (e.g. the printout simulator) to print exact
+// layouts without going through the fixed print helpers.
+class RawPrintCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        const std::string &v = c->getValue();
+        if (!v.empty())
+        {
+            Serial.write(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+        }
+    }
+};
+
+static RawPrintCallbacks rawPrintCallbacks;
+
 void setupPrinterControl()
 {
     if (printerServer)
@@ -729,6 +748,9 @@ void setupPrinterControl()
 
     logCharacteristic = service->createCharacteristic(logUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     bleLogAttachCharacteristic(logCharacteristic);
+
+    rawPrintCharacteristic = service->createCharacteristic(rawPrintUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    rawPrintCharacteristic->setCallbacks(&rawPrintCallbacks);
 
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
