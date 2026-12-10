@@ -20,7 +20,6 @@ void bleLogSetEnabled(bool enabled)
 
 void bleLog(const char *msg)
 {
-    Serial.printf("[ble] %s\n", msg ? msg : ""); // USB console echo (debugging)
     if (!logEnabled || !logCharacteristic || !msg)
     {
         return;
@@ -44,7 +43,6 @@ void bleLogf(const char *fmt, ...)
     va_end(ap);
 
     buf[sizeof(buf) - 1] = 0;
-    Serial.printf("[ble] %s\n", buf); // USB console echo (debugging)
     size_t n = strnlen(buf, sizeof(buf));
     logCharacteristic->setValue(reinterpret_cast<const uint8_t *>(buf), n);
     logCharacteristic->notify();
