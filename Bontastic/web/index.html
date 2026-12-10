@@ -131,10 +131,14 @@
         <header
             class="border border-green-500/40 bg-black/50 backdrop-blur-sm rounded-xl p-6 flex flex-col gap-5 shadow-[0_0_20px_rgba(117,181,75,0.15)]">
             <div class="flex flex-wrap gap-4 justify-between items-start">
-                <div>
-                    <p class="text-sm font-mono tracking-[0.4em] text-green-400/70">SYSTEM ONLINE</p>
-                    <h1 class="text-5xl md:text-6xl font-display text-green-300">
-                        BONTASTIC <<40C3 </h1>
+                <div class="flex items-center gap-5">
+                    <img src="assets/40c3_logo.svg" alt="40C3 logo"
+                        class="h-20 w-auto drop-shadow-[0_0_12px_rgba(117,181,75,0.35)]">
+                    <div>
+                        <p class="text-sm font-mono tracking-[0.4em] text-green-400/70">SYSTEM ONLINE</p>
+                        <h1 class="text-5xl md:text-6xl font-display text-green-300">
+                            BONTASTIC <<40C3 </h1>
+                    </div>
                 </div>
                 <div class="flex flex-col items-start text-s font-mono uppercase text-green-300/80">
                     <span>status :: {{ statusText }}</span>
