@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bontastic Printout Simulator</title>
+<style>
+  :root { --bg:#1a1c20; --panel:#24272d; --text:#d8dce2; --accent:#7ab648; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; background:var(--bg); color:var(--text);
+         font-family: system-ui, sans-serif; display:flex; gap:24px; }
+  .controls { width: 320px; flex-shrink:0; }
+  .controls h1 { font-size: 18px; margin: 0 0 4px; }
+  .controls .sub { font-size: 12px; color:#8a909a; margin-bottom: 16px; }
+  fieldset { border:1px solid #3a3f47; border-radius:8px; margin: 0 0 14px; padding: 10px 12px; }
+  legend { font-size: 12px; color: var(--accent); padding: 0 6px; }
+  label { display:block; font-size: 12px; margin: 6px 0 2px; }
+  select, input[type=text], input[type=number], textarea {
+    width:100%; background:#15171a; color:var(--text); border:1px solid #3a3f47;
+    border-radius:4px; padding:5px 8px; font-size:13px; }
+  .checks label { display:inline-block; margin-right:10px; font-size:12px; }
+  button { background:var(--accent); color:#10120c; border:none; border-radius:6px;
+           padding:8px 12px; font-size:13px; font-weight:600; cursor:pointer; margin:3px 3px 3px 0; }
+  button.ghost { background:#3a3f47; color:var(--text); font-weight:400; }
+  .paperwrap { flex:1; overflow:auto; background:#0e1012; border-radius:8px; padding:24px; }
+  #paper { display:block; margin:0 auto; box-shadow: 0 0 30px rgba(0,0,0,.6);
+           background:#f4f2ec; border-radius: 0 0 6px 6px; transform-origin: top center; }
+  .upside #paper { transform: rotate(180deg); }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+
+<div class="controls">
+  <h1>Bontastic printout simulator</h1>
+  <div class="sub">384-dot (58&nbsp;mm) thermal paper. Buttons run the exact print
+  sequences from the firmware so we can discuss the layout.</div>
+
+  <fieldset>
+    <legend>Printer settings</legend>
+    <label>Font
+      <select id="font">
+        <option value="0">A — 12×24 dots (32 chars/line)</option>
+        <option value="1">B — 9×17 dots (42 chars/line)</option>
+      </select>
+    </label>
+    <label>Size
+      <select id="size">
+        <option value="0">S</option>
+        <option value="1">M (double height)</option>
+        <option value="2">L (double height + width)</option>
+      </select>
+    </label>
+    <label>Justify
+      <select id="justify">
+        <option value="0">Left</option>
+        <option value="1">Center</option>
+        <option value="2">Right</option>
+      </select>
+    </label>
+    <label>Line height (dots)
+      <input type="number" id="lineHeight" value="30" min="16" max="64">
+    </label>
+    <div class="checks">
+      <label><input type="checkbox" id="dec1"> bold</label>
+      <label><input type="checkbox" id="dec2"> inverse</label>
+      <label><input type="checkbox" id="dec4"> strike</label>
+      <label><input type="checkbox" id="dec8"> 2×width</label>
+      <label><input type="checkbox" id="dec16"> upside-down</label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Simulate</legend>
+    <button onclick="simStartup()">Startup logo</button>
+    <button onclick="simTimed()">Timed QR printout</button>
+    <button onclick="simMessage()">Text message</button>
+    <button onclick="simPosition()">Position (stub)</button>
+    <button onclick="simInfo()">Info line</button>
+    <button class="ghost" onclick="clearPaper()">Clear paper</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sample message</legend>
+    <label>Sender
+      <input type="text" id="sender" value="Peter">
+    </label>
+    <label>Body
+      <textarea id="body" rows="4">Hello from the mesh! This is a test message to check how the thermal printer wraps longer texts across lines.</textarea>
+    </label>
+    <label>Timestamp
+      <input type="text" id="timestamp" value="2026-03-08 14:32:07">
+    </label>
+  </fieldset>
+</div>
+
+<div class="paperwrap" id="paperwrap">
+  <canvas id="paper" width="384" height="400"></canvas>
+</div>
+
+<script>
+const LOGO_B64 = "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";
+const PAPER_W = 384;
+
+const logoImg = new Image();
+logoImg.src = 'data:image/png;base64,' + LOGO_B64;
+
+// --- paper state -------------------------------------------------------
+const canvas = document.getElementById('paper');
+const ctx = canvas.getContext('2d');
+let y = 0;
+
+function ensureHeight(need) {
+  if (y + need > canvas.height) {
+    const bigger = document.createElement('canvas');
+    bigger.width = canvas.width;
+    bigger.height = Math.max(canvas.height * 2, y + need);
+    bigger.getContext('2d').drawImage(canvas, 0, 0);
+    const cssW = canvas.style.width, cssH = canvas.style.height;
+    canvas.width = bigger.width; canvas.height = bigger.height;
+    ctx.drawImage(bigger, 0, 0);
+    canvas.style.width = cssW; canvas.style.height = cssH;
+  }
+}
+
+function clearPaper() {
+  const cssW = canvas.style.width;
+  canvas.width = PAPER_W; canvas.height = 400;
+  canvas.style.width = cssW || '384px';
+  canvas.style.height = 'auto';
+  ctx.fillStyle = '#f4f2ec';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  y = 0;
+}
+clearPaper();
+
+function feed(n) { // n blank lines at current line height
+  const h = n * settings().lineHeight;
+  ensureHeight(h); y += h;
+}
+
+// --- settings ----------------------------------------------------------
+function settings() {
+  return {
+    font: +document.getElementById('font').value,
+    size: +document.getElementById('size').value,
+    justify: +document.getElementById('justify').value,
+    lineHeight: +document.getElementById('lineHeight').value || 30,
+    bold: document.getElementById('dec1').checked,
+    inverse: document.getElementById('dec2').checked,
+    strike: document.getElementById('dec4').checked,
+    doubleWidth: document.getElementById('dec8').checked,
+    upsideDown: document.getElementById('dec16').checked,
+  };
+}
+function syncUpsideView() {
+  document.getElementById('paperwrap').classList.toggle('upside', settings().upsideDown);
+}
+document.querySelectorAll('.controls input, .controls select').forEach(el =>
+  el.addEventListener('change', syncUpsideView));
+
+// font metrics in dots: A = 12x24, B = 9x17 (from firmware getCharsPerLine)
+function cell() {
+  const s = settings();
+  const cw = s.font ? 9 : 12;
+  const ch = s.font ? 17 : 24;
+  const dw = (s.size === 2) || s.doubleWidth;
+  const dh = (s.size >= 1);
+  return { w: cw * (dw ? 2 : 1), h: ch * (dh ? 2 : 1) };
+}
+function charsPerLine() {
+  const base = settings().font ? 42 : 32;
+  const dw = (settings().size === 2) || settings().doubleWidth;
+  return dw ? base / 2 : base;
+}
+
+// --- text --------------------------------------------------------------
+// mirrors the firmware: processTextForPrinter maps emoji -> shortcode, here simplified
+function processText(t) { return t; }
+
+// wrapText — same greedy algorithm as PrintHelpers.cpp
+function wrapText(text, maxWidth) {
+  const lines = [];
+  let start = 0; const len = text.length;
+  while (start < len) {
+    let end = text.indexOf('\n', start);
+    if (end === -1) end = len;
+    let line = text.slice(start, end);
+    if (line.endsWith('\r')) line = line.slice(0, -1);
+    if (line === '') { lines.push(''); start = end + 1; continue; }
+    let ls = 0;
+    while (ls < line.length) {
+      if (line.length - ls <= maxWidth) { lines.push(line.slice(ls)); break; }
+      let bp = line.lastIndexOf(' ', ls + maxWidth);
+      if (bp === -1 || bp < ls) bp = ls + maxWidth;
+      lines.push(line.slice(ls, bp));
+      ls = bp;
+      if (line[ls] === ' ') ls++;
+    }
+    start = end + 1;
+  }
+  return lines;
+}
+
+function drawTextLine(str, style, justifyOverride) {
+  const c = cell();
+  const lineH = style.lineHeight * (style.size >= 1 ? 2 : 1);
+  ensureHeight(lineH);
+  const fs = style.font ? 15 : 19;
+  ctx.font = `${style.bold ? 'bold ' : ''}${fs}px "Courier New", monospace`;
+  // measure at cell granularity
+  const units = Math.min(str.length, charsPerLine());
+  const textW = units * c.w;
+  let x = 0;
+  const just = justifyOverride !== undefined ? justifyOverride : style.justify;
+  if (just === 1) x = (PAPER_W - textW) / 2;
+  else if (just === 2) x = PAPER_W - textW;
+  if (style.inverse) {
+    ctx.fillStyle = '#1c1c1c';
+    ctx.fillRect(x, y, textW, lineH);
+    ctx.fillStyle = '#f4f2ec';
+  } else {
+    ctx.fillStyle = '#1c1c1c';
+  }
+  ctx.textBaseline = 'top';
+  for (let i = 0; i < units; i++) {
+    const ch = str[i];
+    const chW = ctx.measureText(ch).width;
+    const scale = Math.min(c.w / chW, 1.4);
+    ctx.save();
+    ctx.translate(x + i * c.w, y + (lineH - c.h) / 2);
+    ctx.scale(scale, c.h / fs);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+  }
+  if (style.strike) {
+    ctx.fillStyle = '#1c1c1c';
+    ctx.fillRect(x, y + lineH / 2, textW, 2);
+  }
+  y += lineH;
+}
+
+// println with hardware-style pixel wrapping; firmware's own wrapText only
+// kicks in for upside-down, replicate that too
+function println(text, opts = {}) {
+  const s = settings();
+  const style = { ...s, lineHeight: s.lineHeight };
+  let lines = [text];
+  if (s.upsideDown && !opts.noWrap) {
+    lines = wrapText(text, charsPerLine());
+    lines.reverse();
+  }
+  for (const l of lines) {
+    // hardware wrap (pixel based, here char based — same result with monospace cells)
+    const max = charsPerLine();
+    let rest = l;
+    do {
+      drawTextLine(rest.slice(0, max), style, opts.justify);
+      rest = rest.slice(max);
+    } while (rest.length);
+  }
+}
+
+// --- raster ------------------------------------------------------------
+function raster(img, wDots, hDots) {
+  ensureHeight(hDots);
+  ctx.drawImage(img, 0, 0, img.width, img.height, 0, y, wDots, hDots);
+  y += hDots;
+}
+
+// --- QR ----------------------------------------------------------------
+function qrCanvas(text, moduleDots) {
+  const c = document.createElement('canvas');
+  try {
+    if (typeof qrcode === 'function') {
+      const qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      const n = qr.getModuleCount();
+      const border = 4;
+      c.width = c.height = (n + 2 * border) * moduleDots;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#111';
+      for (let r = 0; r < n; r++)
+        for (let col = 0; col < n; col++)
+          if (qr.isDark(r, col)) g.fillRect((col + border) * moduleDots, (r + border) * moduleDots, moduleDots, moduleDots);
+      return c;
+    }
+  } catch (e) { /* fall through to placeholder */ }
+  // offline placeholder
+  const n = 29, border = 4;
+  c.width = c.height = (n + 2 * border) * moduleDots;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#111';
+  let seed = text.length;
+  for (let r = 0; r < n; r++)
+    for (let col = 0; col < n; col++) {
+      seed = (seed * 31 + r * 7 + col * 13) % 97;
+      if (seed % 2) g.fillRect((col + border) * moduleDots, (r + border) * moduleDots, moduleDots, moduleDots);
+    }
+  return c;
+}
+
+function qrPrint(text, justifyOverride) {
+  const c = qrCanvas(text, 4);
+  ensureHeight(c.height);
+  let x = 0;
+  const just = justifyOverride !== undefined ? justifyOverride : settings().justify;
+  if (just === 1) x = (PAPER_W - c.width) / 2;
+  else if (just === 2) x = PAPER_W - c.width;
+  ctx.drawImage(c, x, y);
+  y += c.height;
+}
+
+// --- sequences (exact firmware order) ----------------------------------
+function simStartup() {
+  // printStartupLogo(): logo (or upside-down) + feed(2)
+  raster(logoImg, 384, 179);
+  feed(2);
+}
+
+function simTimed() {
+  // ContestQrModule::contestQrLoop()
+  const s = settings();
+  const ud = s.upsideDown;
+  raster(logoImg, 384, 179);
+  feed(2);
+  // justify('C') is set before the QR part
+  qrPrint('https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE', 1);
+  println('Hint for the badge', { justify: 1 });
+  feed(2);
+}
+
+function simMessage() {
+  // printTextMessage(): exact order
+  //   println("----------------"); print("From: "); [inverse toggle] println(sender);
+  //   applyPrinterSettings(); print("Time: "); println(time);
+  //   printStyledText(body); feed(2);
+  const sender = document.getElementById('sender').value || '?';
+  const timeStr = document.getElementById('timestamp').value;
+  const body = processText(document.getElementById('body').value);
+  println('----------------');
+  // decorations&0x02 (inverse) ? inverseOff() : inverseOn()  -> sender drawn inverted
+  // only when the global inverse setting is OFF. "From: " is already on paper
+  // in the current style; the inverse flag applies to the sender text.
+  const s = settings();
+  const senderInverse = !s.inverse;
+  drawFromLine(sender, s, senderInverse);
+  println('Time: ' + timeStr); // applyPrinterSettings() restores style first
+  println(body);
+  feed(2);
+}
+
+function drawFromLine(sender, s, inverse) {
+  // "From: " printed in current style, sender printed with opposite of inverse setting
+  const c = cell();
+  const lineH = s.lineHeight * (s.size >= 1 ? 2 : 1);
+  ensureHeight(lineH);
+  const fs = s.font ? 15 : 19;
+  ctx.font = `${s.bold ? 'bold ' : ''}${fs}px "Courier New", monospace`;
+  const fromW = Math.min(6, charsPerLine()) * c.w;
+  const sndUnits = Math.min(sender.length, Math.max(0, charsPerLine() - 6));
+  const textW = fromW + sndUnits * c.w;
+  let x = 0;
+  if (s.justify === 1) x = (PAPER_W - textW) / 2;
+  else if (s.justify === 2) x = PAPER_W - textW;
+  ctx.textBaseline = 'top';
+  // "From: "
+  ctx.fillStyle = '#1c1c1c';
+  for (let i = 0; i < 6; i++) drawCharAt('From: '[i], x + i * c.w, y + (lineH - c.h) / 2, c, fs, false);
+  // sender, inverted
+  if (inverse) { ctx.fillStyle = '#1c1c1c'; ctx.fillRect(x + fromW, y, sndUnits * c.w, lineH); }
+  ctx.fillStyle = inverse ? '#f4f2ec' : '#1c1c1c';
+  for (let i = 0; i < sndUnits; i++) drawCharAt(sender[i], x + fromW + i * c.w, y + (lineH - c.h) / 2, c, fs, false);
+  y += lineH;
+}
+function drawCharAt(ch, x, yTop, c, fs, fill) {
+  ctx.font = `${settings().bold ? 'bold ' : ''}${fs}px "Courier New", monospace`;
+  const chW = ctx.measureText(ch).width;
+  const scale = Math.min(c.w / chW, 1.4);
+  ctx.save();
+  ctx.translate(x, yTop);
+  ctx.scale(scale, c.h / fs);
+  ctx.fillText(ch, 0, 0);
+  ctx.restore();
+}
+
+function simPosition() {
+  // printPosition() is a stub in the firmware — only a BLE log, nothing printed.
+  println('(position prints are disabled in firmware — stub only)', { justify: 1 });
+  feed(1);
+}
+
+function simInfo() {
+  // printInfo(label, value)
+  println('Manufacturer: Espressif');
+  feed(1);
+}
+</script>
+</body>
+</html>
