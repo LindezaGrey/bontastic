@@ -74,6 +74,9 @@
     <button onclick="simStartup()">Startup logo</button>
     <button onclick="simTimed()">Timed QR printout</button>
     <button onclick="simMessage()">Text message</button>
+    <button onclick="simMeshtastic()">Meshtastic message</button>
+    <button onclick="simMeshCoreChannel()">MeshCore channel msg</button>
+    <button onclick="simMeshCoreDirect()">MeshCore direct msg</button>
     <button onclick="simPosition()">Position (stub)</button>
     <button onclick="simInfo()">Info line</button>
     <button class="ghost" onclick="clearPaper()">Clear paper</button>
@@ -332,14 +335,11 @@ function simTimed() {
   feed(2);
 }
 
-function simMessage() {
+function printMessage(sender, timeStr, body) {
   // printTextMessage(): exact order
   //   println("----------------"); print("From: "); [inverse toggle] println(sender);
   //   applyPrinterSettings(); print("Time: "); println(time);
   //   printStyledText(body); feed(2);
-  const sender = document.getElementById('sender').value || '?';
-  const timeStr = document.getElementById('timestamp').value;
-  const body = processText(document.getElementById('body').value);
   println('----------------');
   // decorations&0x02 (inverse) ? inverseOff() : inverseOn()  -> sender drawn inverted
   // only when the global inverse setting is OFF. "From: " is already on paper
@@ -350,6 +350,46 @@ function simMessage() {
   println('Time: ' + timeStr); // applyPrinterSettings() restores style first
   println(body);
   feed(2);
+}
+
+function simMessage() {
+  printMessage(
+    document.getElementById('sender').value || '?',
+    document.getElementById('timestamp').value,
+    processText(document.getElementById('body').value));
+}
+
+function simMeshtastic() {
+  // MeshtasticClient TEXT_MESSAGE_APP: sender = node long name from NODEINFO,
+  // fallback "!%08x" of the node number; time = packet.rx_time from the node.
+  printMessage(
+    document.getElementById('sender').value || '!a1b2c3d4',
+    document.getElementById('timestamp').value,
+    processText(document.getElementById('body').value));
+}
+
+function simMeshCoreChannel() {
+  // MeshCoreClient.handleChannelMsg(): channel text arrives as
+  // "<sender>: <msg>"; sender = name before the first ": " (fallback: channel
+  // name). Channel name shown would be the sender here.
+  const body = document.getElementById('body').value;
+  let sender = 'Public';
+  let text = body;
+  const sep = body.indexOf(': ');
+  if (sep > 0 && sep < 33) {
+    sender = body.slice(0, sep);
+    text = body.slice(sep + 2);
+  }
+  printMessage(sender, document.getElementById('timestamp').value, processText(text));
+}
+
+function simMeshCoreDirect() {
+  // MeshCoreClient.handleContactMsg(): sender = 6-byte pubkey prefix
+  // formatted as hex (no contact-name lookup implemented on device).
+  printMessage(
+    'A1B2C3',
+    document.getElementById('timestamp').value,
+    processText(document.getElementById('body').value));
 }
 
 function drawFromLine(sender, s, inverse) {
