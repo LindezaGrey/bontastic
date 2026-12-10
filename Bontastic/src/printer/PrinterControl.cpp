@@ -74,6 +74,7 @@ static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *rawPrintUuid = "5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *uartProbeUuid = "5a1a001e-8f19-4a86-9a9e-7b4f7f9b0002";
 
 static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
@@ -82,6 +83,65 @@ static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
 static NimBLECharacteristic *rawPrintCharacteristic;
+static NimBLECharacteristic *uartProbeCharacteristic;
+
+// UART probe (debug): write [rxPin, txPin, n, bytes...] rebinds the printer
+// UART to the given pins, transmits the bytes and collects the reply for
+// ~500 ms; read returns the reply. Lets tools test printer wiring remotely.
+static std::vector<uint8_t> uartProbeReply;
+static void uartProbe(const uint8_t *data, size_t len)
+{
+    if (len < 3)
+    {
+        return;
+    }
+    int rx = data[0];
+    int tx = data[1];
+    size_t n = data[2];
+    if (n > len - 3)
+    {
+        n = len - 3;
+    }
+    Serial.end();
+    Serial.begin(9600, SERIAL_8N1, rx, tx);
+    Serial.write(&data[3], n);
+    Serial.flush();
+    uartProbeReply.clear();
+    unsigned long t0 = millis();
+    while (millis() - t0 < 500)
+    {
+        while (Serial.available() > 0)
+        {
+            uartProbeReply.push_back((uint8_t)Serial.read());
+        }
+        delay(5);
+    }
+    Serial.end();
+    Serial.begin(9600, SERIAL_8N1, getPrinterSettings().printerRxPin, getPrinterSettings().printerTxPin);
+}
+
+class UartProbeCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        const std::string &v = c->getValue();
+        uartProbe(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+    }
+
+    void onRead(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        if (!uartProbeReply.empty())
+        {
+            c->setValue(uartProbeReply.data(), uartProbeReply.size());
+        }
+        else
+        {
+            c->setValue((uint8_t *)nullptr, 0);
+        }
+    }
+};
+
+static UartProbeCallbacks uartProbeCallbacks;
 static bool lastMeshLink;
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
@@ -754,6 +814,9 @@ void setupPrinterControl()
 
     rawPrintCharacteristic = service->createCharacteristic(rawPrintUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     rawPrintCharacteristic->setCallbacks(&rawPrintCallbacks);
+
+    uartProbeCharacteristic = service->createCharacteristic(uartProbeUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    uartProbeCharacteristic->setCallbacks(&uartProbeCallbacks);
 
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
