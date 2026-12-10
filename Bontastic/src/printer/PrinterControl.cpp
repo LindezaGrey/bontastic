@@ -37,6 +37,8 @@ static const char *fieldUuids[] = {
     "5a1a001b-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001c-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a001f-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0020-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002"};
 
 enum SettingField : uint8_t
@@ -58,6 +60,8 @@ enum SettingField : uint8_t
     MeshName,
     MeshPin,
     MeshProto,
+    MeshCoreName,
+    MeshCorePin,
     ContestMin,
     ContestTxt,
     PrinterRxPin,
@@ -144,7 +148,7 @@ class UartProbeCallbacks : public NimBLECharacteristicCallbacks
 static UartProbeCallbacks uartProbeCallbacks;
 static bool lastMeshLink;
 static bool lastPrinterErrorState = false;
-static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
+static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
 static Preferences printerPrefs;
 static bool prefsReady;
@@ -281,6 +285,10 @@ static const char *fieldLabel(uint8_t field)
         return "MESH_PIN";
     case MeshProto:
         return "MESH_PROTO";
+    case MeshCoreName:
+        return "MC_NAME";
+    case MeshCorePin:
+        return "MC_PIN";
     case ContestMin:
         return "CONTEST_MIN";
     case ContestTxt:
@@ -316,6 +324,8 @@ static const char *fieldKeys[] = {
     "meshName",
     "meshPin",
     "meshProtocol",
+    "mcName",
+    "mcPin",
     "contestMin",
     "contestQR",
     "printerRxPin",
@@ -327,7 +337,8 @@ static void *fieldSlot(uint8_t field);
 
 static bool fieldIsString(uint8_t field)
 {
-    return field == MeshName || field == MeshPin || field == ContestTxt;
+    return field == MeshName || field == MeshPin || field == ContestTxt ||
+           field == MeshCoreName || field == MeshCorePin;
 }
 
 static size_t fieldMaxLen(uint8_t field)
@@ -340,6 +351,10 @@ static size_t fieldMaxLen(uint8_t field)
         return sizeof(printerSettings.meshPin);
     case ContestTxt:
         return sizeof(printerSettings.contestTxt);
+    case MeshCoreName:
+        return sizeof(printerSettings.mcName);
+    case MeshCorePin:
+        return sizeof(printerSettings.mcPin);
     default:
         return 0;
     }
@@ -448,6 +463,10 @@ static void *fieldSlot(uint8_t field)
         return printerSettings.meshPin;
     case MeshProto:
         return &printerSettings.meshProtocol;
+    case MeshCoreName:
+        return printerSettings.mcName;
+    case MeshCorePin:
+        return printerSettings.mcPin;
     case ContestMin:
         return &printerSettings.contestMin;
     case ContestTxt:

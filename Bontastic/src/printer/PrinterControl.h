@@ -17,9 +17,11 @@ struct PrinterSettings
     uint8_t feedRows;
     uint8_t charset;
     uint8_t codePage;
-    char meshName[32];
-    char meshPin[16];
+    char meshName[32];    // Meshtastic: node name to connect to
+    char meshPin[16];     // Meshtastic: pairing PIN
     uint8_t meshProtocol; // 0 = Meshtastic, 1 = MeshCore
+    char mcName[32];      // MeshCore: node name to connect to (empty = any MeshCore node)
+    char mcPin[16];       // MeshCore: pairing PIN
     uint8_t contestMin;   // minutes between timed QR printouts (0 = off)
     char contestTxt[200]; // QR content for the timed printout
     uint8_t printerRxPin;

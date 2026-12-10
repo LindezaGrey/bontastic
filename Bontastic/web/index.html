@@ -222,14 +222,26 @@
                         </select>
                     </div>
                     <div class="space-y-2">
-                        <label class="text-xs text-green-400/70 uppercase">Device Name</label>
+                        <label class="text-xs text-green-400/70 uppercase">Meshtastic Name</label>
                         <input type="text" v-model="settings.meshName" @change="updateSetting('meshName')"
                             :disabled="!connected"
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
                     <div class="space-y-2">
-                        <label class="text-xs text-green-400/70 uppercase">Pairing PIN</label>
+                        <label class="text-xs text-green-400/70 uppercase">Meshtastic PIN</label>
                         <input type="text" v-model="settings.meshPin" @change="updateSetting('meshPin')"
+                            :disabled="!connected"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">MeshCore Name</label>
+                        <input type="text" v-model="settings.mcName" @change="updateSetting('mcName')"
+                            :disabled="!connected"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">MeshCore PIN</label>
+                        <input type="text" v-model="settings.mcPin" @change="updateSetting('mcPin')"
                             :disabled="!connected"
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
@@ -637,6 +649,8 @@
             meshName: '5a1a0010-8f19-4a86-9a9e-7b4f7f9b0002',
             meshPin: '5a1a0011-8f19-4a86-9a9e-7b4f7f9b0002',
             meshProtocol: '5a1a0012-8f19-4a86-9a9e-7b4f7f9b0002',
+            mcName: '5a1a001f-8f19-4a86-9a9e-7b4f7f9b0002',
+            mcPin: '5a1a0020-8f19-4a86-9a9e-7b4f7f9b0002',
             contestMin: '5a1a0013-8f19-4a86-9a9e-7b4f7f9b0002',
             contestQR: '5a1a0014-8f19-4a86-9a9e-7b4f7f9b0002',
             printerRxPin: '5a1a001b-8f19-4a86-9a9e-7b4f7f9b0002',
@@ -684,6 +698,8 @@
                         meshName: '',
                         meshPin: '',
                         meshProtocol: 0,
+                        mcName: '',
+                        mcPin: '',
                         contestMin: 0,
                         contestQR: '',
                         printerRxPin: 1,
@@ -881,7 +897,7 @@
                 parseValue(dataView, key) {
                     try {
                         const text = decoder.decode(dataView);
-                        if (key === 'meshName' || key === 'meshPin' || key === 'contestQR') {
+                        if (key === 'meshName' || key === 'meshPin' || key === 'contestQR' || key === 'mcName' || key === 'mcPin') {
                             return text.replace(/\0/g, '');
                         }
                         const value = parseInt(text, 10);

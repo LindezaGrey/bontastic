@@ -140,12 +140,12 @@ bool MeshCoreClient::connect()
     bleLog("Scan completed");
 
     const NimBLEAdvertisedDevice *targetDevice = nullptr;
-    const char *targetName = getPrinterSettings().meshName;
+    const char *targetName = getPrinterSettings().mcName; // MeshCore credentials (empty name = any MeshCore node)
     for (int i = 0; i < results.getCount(); ++i)
     {
         const NimBLEAdvertisedDevice *device = results.getDevice(i);
         std::string name = device->getName();
-        if (name.length() > 0 && name == targetName)
+        if (name.length() > 0 && targetName[0] != '\0' && name == targetName)
         {
             targetDevice = device;
             bleLogf("Target %s %s", device->getAddress().toString().c_str(), name.c_str());

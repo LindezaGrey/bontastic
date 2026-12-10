@@ -83,6 +83,7 @@
     <button class="ghost" onclick="clearPaper()">Clear paper</button>
     <hr style="border:none;border-top:1px solid #3a3f47;margin:8px 0">
     <button onclick="connectPrinter()" id="btnConnect">Connect real printer</button>
+    <button class="ghost" onclick="disconnectPrinter()" id="btnDisconnect" disabled>Disconnect</button>
     <button class="ghost" onclick="connectPrinter(true)">Connect (show all devices)</button>
     <button onclick="printToReal()" id="btnPrint" disabled>Print paper (real)</button>
     <label style="display:inline-block;font-size:12px"><input type="checkbox" id="autoClear" checked> clear after print</label>
@@ -492,8 +493,20 @@ function drawCharAt(ch, x, yTop, c, fs, fill) {
 const SERVICE_UUID = '5a1a0001-8f19-4a86-9a9e-7b4f7f9b0002';
 const RAW_PRINT_UUID = '5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002';
 let rawChar = null;
+let bleDevice = null;
 
 function bleStatus(msg) { document.getElementById('bleStatus').textContent = 'raw-print tunnel: ' + msg; }
+
+function setConnectedState(connected) {
+  document.getElementById('btnDisconnect').disabled = !connected;
+  document.getElementById('btnPrint').disabled = !connected;
+}
+
+async function disconnectPrinter() {
+  if (bleDevice && bleDevice.gatt.connected) {
+    bleDevice.gatt.disconnect();
+  }
+}
 
 async function connectPrinter(showAll) {
   if (!navigator.bluetooth) {
@@ -502,7 +515,7 @@ async function connectPrinter(showAll) {
   }
   try {
     bleStatus('requesting device...');
-    const device = await navigator.bluetooth.requestDevice(showAll
+    const device = bleDevice = await navigator.bluetooth.requestDevice(showAll
       ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
       : { filters: [{ services: [SERVICE_UUID] }] });
     bleStatus('connecting gatt...');
@@ -512,10 +525,10 @@ async function connectPrinter(showAll) {
     bleStatus('connected to ' + (device.name || 'device'));
     device.addEventListener('gattserverdisconnected', () => {
       rawChar = null;
-      document.getElementById('btnPrint').disabled = true;
+      setConnectedState(false);
       bleStatus('disconnected');
     });
-    document.getElementById('btnPrint').disabled = false;
+    setConnectedState(true);
   } catch (err) {
     bleStatus('failed: ' + err.message);
   }
