@@ -529,6 +529,10 @@ function escposFromCanvas() {
       if (img[(row * PAPER_W + x) * 4] < 128) lastInk = row;
     }
   }
+  if (lastInk === 0 && img[0] > 128) {
+    // nothing on the paper at all
+    return null;
+  }
   const h = Math.min(canvas.height, lastInk + 1 + 8);
   const wBytes = PAPER_W / 8;
   const bytes = [0x1B, 0x40,              // ESC @ init
@@ -550,6 +554,10 @@ function escposFromCanvas() {
 async function printToReal() {
   if (!rawChar) { bleStatus('not connected'); return; }
   const data = escposFromCanvas();
+  if (!data) {
+    bleStatus('paper is blank - run a sequence button first');
+    return;
+  }
   bleStatus(`printing ${data.length} bytes...`);
   try {
     const chunkSize = 480; // < MTU-3 (NimBLE MTU 512)
