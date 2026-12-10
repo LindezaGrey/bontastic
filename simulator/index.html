@@ -555,7 +555,12 @@ async function printToReal() {
     const chunkSize = 480; // < MTU-3 (NimBLE MTU 512)
     for (let off = 0; off < data.length; off += chunkSize) {
       const sub = data.subarray(off, Math.min(off + chunkSize, data.length));
-      await rawChar.writeValueWithResponseTo(sub);
+      // spec.rename: writeValueWithResponse (newer) vs writeValue (legacy)
+      if (rawChar.writeValueWithResponse) {
+        await rawChar.writeValueWithResponse(sub);
+      } else {
+        await rawChar.writeValue(sub);
+      }
       await new Promise(r => setTimeout(r, 30)); // let the 9600-baud UART drain
     }
     bleStatus('printed ' + data.length + ' bytes');
