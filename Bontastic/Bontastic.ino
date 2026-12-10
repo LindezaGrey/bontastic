@@ -23,9 +23,7 @@ void setup()
   bleLog("Boot");
 
 #ifdef ENABLE_CONTEST_QR_MODULE
-  contestQrSetup();
-  contestQrSetIntervalMinutes(15);
-  contestQrSetContent("https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE");
+  contestQrSetup(); // interval/content come from settings (contestMin / contestQR)
 #endif
 
   NimBLEDevice::deleteAllBonds();

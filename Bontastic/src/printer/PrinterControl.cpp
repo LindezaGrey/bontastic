@@ -31,9 +31,9 @@ static const char *fieldUuids[] = {
     "5a1a000f-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0010-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0011-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0012-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0013-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0014-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002"};
 
 enum SettingField : uint8_t
@@ -55,6 +55,8 @@ enum SettingField : uint8_t
     MeshName,
     MeshPin,
     MeshProto,
+    ContestMin,
+    ContestTxt,
     PrinterRxPin,
     PrinterTxPin,
     PrintQr,
@@ -77,7 +79,7 @@ static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
 static bool lastMeshLink;
 static bool lastPrinterErrorState = false;
-static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 1, 2, 22};
+static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
 static Preferences printerPrefs;
 static bool prefsReady;
@@ -214,6 +216,10 @@ static const char *fieldLabel(uint8_t field)
         return "MESH_PIN";
     case MeshProto:
         return "MESH_PROTO";
+    case ContestMin:
+        return "CONTEST_MIN";
+    case ContestTxt:
+        return "CONTEST_TXT";
     case PrinterRxPin:
         return "PRINTER_RX";
     case PrinterTxPin:
@@ -245,12 +251,34 @@ static const char *fieldKeys[] = {
     "meshName",
     "meshPin",
     "meshProtocol",
+    "contestMin",
+    "contestQR",
     "printerRxPin",
     "printerTxPin",
     nullptr,
     "printerErrPin"};
 
 static void *fieldSlot(uint8_t field);
+
+static bool fieldIsString(uint8_t field)
+{
+    return field == MeshName || field == MeshPin || field == ContestTxt;
+}
+
+static size_t fieldMaxLen(uint8_t field)
+{
+    switch (field)
+    {
+    case MeshName:
+        return sizeof(printerSettings.meshName);
+    case MeshPin:
+        return sizeof(printerSettings.meshPin);
+    case ContestTxt:
+        return sizeof(printerSettings.contestTxt);
+    default:
+        return 0;
+    }
+}
 
 static void ensurePrefs()
 {
@@ -280,10 +308,10 @@ static void loadSettings()
         {
             continue;
         }
-        if (i == MeshName || i == MeshPin)
+        if (fieldIsString(i))
         {
-            String val = printerPrefs.getString(key, i == MeshName ? defaultSettings.meshName : defaultSettings.meshPin);
-            strlcpy((char *)slot, val.c_str(), i == MeshName ? sizeof(printerSettings.meshName) : sizeof(printerSettings.meshPin));
+            String val = printerPrefs.getString(key, (const char *)slot);
+            strlcpy((char *)slot, val.c_str(), fieldMaxLen(i));
         }
         else
         {
@@ -309,7 +337,7 @@ static void persistField(uint8_t field)
     {
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         printerPrefs.putString(key, (char *)slot);
     }
@@ -355,6 +383,10 @@ static void *fieldSlot(uint8_t field)
         return printerSettings.meshPin;
     case MeshProto:
         return &printerSettings.meshProtocol;
+    case ContestMin:
+        return &printerSettings.contestMin;
+    case ContestTxt:
+        return printerSettings.contestTxt;
     case PrinterRxPin:
         return &printerSettings.printerRxPin;
     case PrinterTxPin:
@@ -401,6 +433,8 @@ static uint16_t clampField(uint8_t field, int value)
         return constrain(value, 0, 47);
     case MeshProto:
         return constrain(value, 0, 1);
+    case ContestMin:
+        return constrain(value, 0, 255);
     case PrinterRxPin:
     case PrinterTxPin:
     case PrinterErrorPin:
@@ -430,7 +464,7 @@ static void syncField(uint8_t field, bool notify)
         return;
     }
     void *slot = fieldSlot(field);
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         c->setValue(std::string((char *)slot));
     }
@@ -455,7 +489,7 @@ static void logField(uint8_t field, uint16_t value)
     {
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         printInfo(label, (char *)fieldSlot(field));
     }
@@ -565,11 +599,10 @@ static void handleWrite(uint8_t field, const std::string &payload)
         printer.feed(2);
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         char *slot = (char *)fieldSlot(field);
-        size_t maxLen = (field == MeshName) ? sizeof(printerSettings.meshName) : sizeof(printerSettings.meshPin);
-        strlcpy(slot, payload.c_str(), maxLen);
+        strlcpy(slot, payload.c_str(), fieldMaxLen(field));
         syncField(field, true);
         persistField(field);
         logField(field, 0);
@@ -753,4 +786,9 @@ void printerControlLoop()
 const PrinterSettings &getPrinterSettings()
 {
     return printerSettings;
+}
+
+bool printerErrorActive()
+{
+    return lastPrinterErrorState;
 }

@@ -10,19 +10,7 @@
 
 extern Bontastic_Thermal printer;
 
-static uint32_t intervalMs = 5UL * 60UL * 1000UL;
-static std::string content = "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE";
 static uint32_t nextAt;
-
-void contestQrSetIntervalMinutes(uint32_t minutes)
-{
-    intervalMs = minutes * 60UL * 1000UL;
-}
-
-void contestQrSetContent(const char *value)
-{
-    content = value ? value : "";
-}
 
 void contestQrSetup()
 {
@@ -31,7 +19,18 @@ void contestQrSetup()
 
 void contestQrLoop()
 {
-    if (!intervalMs || content.empty())
+    // Interval/content come from the persisted printer settings
+    // (web UI / BLE characteristic). 0 minutes disables the printout.
+    const PrinterSettings &settings = getPrinterSettings();
+    const uint32_t intervalMinutes = settings.contestMin;
+    const char *content = settings.contestTxt;
+    if (!intervalMinutes || !content || !content[0])
+    {
+        return;
+    }
+
+    // Don't hammer an out-of-paper printer.
+    if (printerErrorActive())
     {
         return;
     }
@@ -41,18 +40,26 @@ void contestQrLoop()
     {
         return;
     }
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
+
+    bool upsideDown = (settings.decorations & 0x10) != 0;
     gsV0WithUpsideDown(congresslogo_width / 8, congresslogo_height, congresslogo_data, sizeof(congresslogo_data), upsideDown);
     printer.feed(2);
     printer.justify('C');
     printer.qrSelectModel(2);
     printer.qrSetModuleSize(4);
     printer.qrSetErrorCorrection(48);
-    printer.qrStoreData(reinterpret_cast<const uint8_t *>(content.data()), content.size());
+    printer.qrStoreData(reinterpret_cast<const uint8_t *>(content), strlen(content));
     printer.qrPrint();
     printer.println(F("Hint for the badge"));
     printer.feed(2);
     applyPrinterSettings();
 
-    nextAt = now + intervalMs;
+    // Schedule relative to the scheduled time (not the actual print time)
+    // so drift doesn't accumulate across cycles.
+    nextAt += intervalMinutes * 60UL * 1000UL;
+    if (static_cast<int32_t>(now - nextAt) >= 0)
+    {
+        // We fell far behind (e.g. long paper outage); resync to now.
+        nextAt = now + intervalMinutes * 60UL * 1000UL;
+    }
 }

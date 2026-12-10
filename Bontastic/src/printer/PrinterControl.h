@@ -20,6 +20,8 @@ struct PrinterSettings
     char meshName[32];
     char meshPin[16];
     uint8_t meshProtocol; // 0 = Meshtastic, 1 = MeshCore
+    uint8_t contestMin;   // minutes between timed QR printouts (0 = off)
+    char contestTxt[200]; // QR content for the timed printout
     uint8_t printerRxPin;
     uint8_t printerTxPin;
     uint8_t printerErrorPin;
@@ -29,5 +31,6 @@ struct PrinterSettings
 
 void setupPrinterControl();
 void printerControlLoop();
+bool printerErrorActive(); // true while paper-out error is latched
 const PrinterSettings &getPrinterSettings();
 void applyPrinterSettings();
