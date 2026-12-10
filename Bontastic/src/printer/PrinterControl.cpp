@@ -32,13 +32,13 @@ static const char *fieldUuids[] = {
     "5a1a0010-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0011-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0012-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a001f-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0020-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0013-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0014-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001b-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001c-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a001f-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0020-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002"};
 
 enum SettingField : uint8_t
