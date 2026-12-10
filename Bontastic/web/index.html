@@ -13,37 +13,37 @@
                 extend: {
                     colors: {
                         green: {
-                            50: '#faf5f5',
-                            100: '#ebffe5',
-                            200: '#ccffbe',
-                            300: '#00ea00',
-                            400: '#00ea00', // Mapping tint-04
-                            500: '#00ff00',
-                            600: '#00ea00',
-                            700: '#00d300',
-                            800: '#00be00',
-                            900: '#009900',
+                            50: '#f2f8ee',
+                            100: '#e3f0da',
+                            200: '#c8e2b8',
+                            300: '#a5cf8d',
+                            400: '#8cc46c',
+                            500: '#75B54B', // 40C3 primary
+                            600: '#639e3f',
+                            700: '#528635',
+                            800: '#3B5831', // 40C3 additional-09
+                            900: '#274020',
                         },
                         secondary: {
-                            DEFAULT: '#9673ff',
-                            50: '#efe7ff',
-                            100: '#d4c4fe',
-                            200: '#b69dfe',
-                            300: '#7952fe',
-                            400: '#5c33f4',
-                            500: '#4d2eed',
+                            DEFAULT: '#13AEA3', // 40C3 additional-01
+                            50: '#e2f4f2',
+                            100: '#c2e8e4',
+                            200: '#94d6cf',
+                            300: '#4fbfb2',
+                            400: '#2bb2a6',
+                            500: '#13AEA3',
                         },
                         red: {
-                            DEFAULT: '#ff3719',
-                            300: '#ff9e8f',
-                            500: '#ff3719',
+                            DEFAULT: '#EB5D9D', // 40C3 additional-04
+                            300: '#f4a0c3',
+                            500: '#EB5D9D',
                         },
-                        dark: '#141414',
+                        dark: '#031202', // 40C3 dark
                     },
                     fontFamily: {
-                        mono: ['"KarioDuplexVar"'],
-                        sans: ['"OfficerSans"'],
-                        condensed: ['"OfficerSansCond"',]
+                        mono: ['"Hack"'],
+                        sans: ['"Hack"'],
+                        display: ['"jersey10"',]
                     }
                 }
             }
@@ -51,96 +51,58 @@
     </script>
     <style>
         @font-face {
-            font-family: 'KarioDuplexVar';
-            src: URL('assets/fonts/Kario39C3Var-Roman.ttf') format('truetype');
-            src: URL('assets/fonts/Kario39C3VarWEB-Roman.woff') format('woff');
-            src: URL('assets/fonts/Kario39C3VarWEB-Roman.woff2') format('woff2');
+            font-family: 'jersey10';
+            src: URL('assets/fonts/jersey-10-latin-400-normal.woff2') format('woff2');
+            src: URL('assets/fonts/jersey-10-latin-400-normal.woff') format('woff');
+            src: URL('assets/fonts/jersey-10-latin-400-normal.ttf') format('truetype');
         }
 
         @font-face {
-            font-family: 'OfficerSansCond';
-            src: URL('assets/fonts/OfficerSansCondWeb-Regular.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansCondWeb-Regular.woff2') format('woff2');
+            font-family: 'Hack';
+            font-weight: 400;
+            font-style: normal;
+            src: URL('assets/fonts/Hack-Regular.woff2') format('woff2');
+            src: URL('assets/fonts/Hack-Regular.woff') format('woff');
+            src: URL('assets/fonts/Hack-Regular.ttf') format('truetype');
         }
 
         @font-face {
-            font-family: 'OfficerSansCond';
-            font-weight: bold;
-            font-style: italic;
-            src: URL('assets/fonts/OfficerSansCondWeb-BoldItalic.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansCondWeb-BoldItalic.woff2') format('woff2');
+            font-family: 'Hack';
+            font-weight: 700;
+            font-style: normal;
+            src: URL('assets/fonts/Hack-Bold.woff2') format('woff2');
+            src: URL('assets/fonts/Hack-Bold.woff') format('woff');
+            src: URL('assets/fonts/Hack-Bold.ttf') format('truetype');
         }
-
-        @font-face {
-            font-family: 'OfficerSansCond';
-            font-weight: bold;
-            src: URL('assets/fonts/OfficerSansCondWeb-Bold.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansCondWeb-Bold.woff2') format('woff2');
-        }
-
-        @font-face {
-            font-family: 'OfficerSansCond';
-            font-style: italic;
-            src: URL('assets/fonts/OfficerSansCondWeb-RegularItalic.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansCondWeb-RegularItalic.woff2') format('woff2');
-        }
-
-        @font-face {
-            font-family: 'OfficerSans';
-            src: URL('assets/fonts/OfficerSansWeb-Regular.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansWeb-Regular.woff2') format('woff2');
-        }
-
-        @font-face {
-            font-family: 'OfficerSans';
-            font-weight: bold;
-            font-style: italic;
-            src: URL('assets/fonts/OfficerSansWeb-BoldItalic.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansWeb-BoldItalic.woff2') format('woff2');
-        }
-
-        @font-face {
-            font-family: 'OfficerSans';
-            font-weight: bold;
-            src: URL('assets/fonts/OfficerSansWeb-Bold.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansWeb-Bold.woff2') format('woff2');
-        }
-
-        @font-face {
-            font-family: 'OfficerSans';
-            font-style: italic;
-            src: URL('assets/fonts/OfficerSansWeb-RegularItalic.woff') format('woff');
-            src: URL('assets/fonts/OfficerSansWeb-RegularItalic.woff2') format('woff2');
-        }
-
 
         :root {
-            --color-dark: #141414;
-            --color-neutral: #faf5f5;
-            --color-primary: #00ff00;
-            --color-secondary: #9673ff;
-            --color-additional-01: #ff3719;
-            --color-additional-02: #66f2ff;
-            --color-primary-tint-01: #009900;
-            --color-primary-tint-02: #00be00;
-            --color-primary-tint-03: #00d300;
-            --color-primary-tint-04: #00ea00;
-            --color-primary-tint-05: #a3ff90;
-            --color-primary-tint-06: #ccffbe;
-            --color-primary-tint-07: #ebffe5;
-            --color-secondary-tint-01: #4d2eed;
-            --color-secondary-tint-02: #5c33f4;
-            --color-secondary-tint-03: #7952fe;
-            --color-secondary-tint-04: #b69dfe;
-            --color-secondary-tint-05: #d4c4fe;
-            --color-secondary-tint-06: #efe7ff;
+            /* 40C3 design concept (CC0) — events.ccc.de/congress/2026/infos/styleguide/ */
+            --color-dark: #031202;
+            --color-neutral: #DFEED5;
+            --color-primary: #75B54B;
+            --color-secondary: #13AEA3;
+            --color-additional-01: #13AEA3;
+            --color-additional-02: #999FCD;
+            --color-primary-tint-01: #3B5831;
+            --color-primary-tint-02: #528635;
+            --color-primary-tint-03: #639e3f;
+            --color-primary-tint-04: #75B54B;
+            --color-primary-tint-05: #8cc46c;
+            --color-primary-tint-06: #a5cf8d;
+            --color-primary-tint-07: #e3f0da;
+            --color-secondary-tint-01: #0f8c83;
+            --color-secondary-tint-02: #2bb2a6;
+            --color-secondary-tint-03: #4fbfb2;
+            --color-secondary-tint-04: #94d6cf;
+            --color-secondary-tint-05: #c2e8e4;
+            --color-secondary-tint-06: #e2f4f2;
         }
 
         body {
-            background-color: #050505;
-            color: var(--color-primary-tint-04);
-            font-family: 'OfficerSans', sans-serif;
-            background-image: radial-gradient(circle at 1px 1px, #0f0f0f 1px, transparent 0), radial-gradient(circle at 3px 3px, #0d0d0d 1px, transparent 0);
+            background-color: var(--color-dark);
+            color: var(--color-neutral);
+            font-family: 'Hack', monospace;
+            background-image: radial-gradient(circle at 1px 1px, rgba(117, 181, 75, 0.08) 1px, transparent 0), radial-gradient(circle at 3px 3px, rgba(117, 181, 75, 0.05) 1px, transparent 0);
             background-size: 4px 4px;
         }
 
@@ -154,7 +116,7 @@
         }
 
         .ghost-grid {
-            background-image: linear-gradient(rgba(0, 255, 0, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 0, 0.05) 1px, transparent 1px);
+            background-image: linear-gradient(rgba(117, 181, 75, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(117, 181, 75, 0.05) 1px, transparent 1px);
             background-size: 20px 20px;
         }
 
@@ -167,12 +129,12 @@
 <body class="min-h-screen scanlines">
     <div id="app" class="max-w-4xl mx-auto px-5 py-10 space-y-10 relative z-10">
         <header
-            class="border border-green-500/40 bg-black/50 backdrop-blur-sm rounded-xl p-6 flex flex-col gap-5 shadow-[0_0_20px_rgba(0,255,0,0.15)]">
+            class="border border-green-500/40 bg-black/50 backdrop-blur-sm rounded-xl p-6 flex flex-col gap-5 shadow-[0_0_20px_rgba(117,181,75,0.15)]">
             <div class="flex flex-wrap gap-4 justify-between items-start">
                 <div>
                     <p class="text-sm font-mono tracking-[0.4em] text-green-400/70">SYSTEM ONLINE</p>
-                    <h1 class="text-3xl md:text-4xl font-mono font-medium text-green-300">
-                        BONTASTIC <<39C3 </h1>
+                    <h1 class="text-5xl md:text-6xl font-display text-green-300">
+                        BONTASTIC <<40C3 </h1>
                 </div>
                 <div class="flex flex-col items-start text-s font-mono uppercase text-green-300/80">
                     <span>status :: {{ statusText }}</span>
@@ -195,7 +157,7 @@
 
         <main class="space-y-8">
             <section
-                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                 <header class="flex justify-between items-center text-green-300">
                     <h2 class="text-lg font-mono tracking-wide">MESH LINK</h2>
                     <div class="flex items-center gap-2 text-xs font-mono">
@@ -261,7 +223,7 @@
             </section>
 
             <section
-                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                 <header class="flex justify-between items-center text-green-300">
                     <h2 class="text-lg font-mono tracking-wide">PRINTER CONNECTION</h2>
                 </header>
@@ -288,7 +250,7 @@
             </section>
 
             <section
-                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                 <header class="flex justify-between items-center text-green-300">
                     <h2 class="text-lg font-mono tracking-wide">BITMAP PRINT</h2>
                     <span class="text-xs font-mono text-green-400/70">384px wide</span>
@@ -359,7 +321,7 @@
             </section>
 
             <section
-                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                 <header class="flex justify-between items-center text-green-300">
                     <h2 class="text-lg font-mono tracking-wide">DIRECT PRINT</h2>
                 </header>
@@ -382,7 +344,7 @@
 
             <section class="grid gap-6 md:grid-cols-3">
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">HEATING DOTS</h2>
                         <span class="text-s">{{ settings.heatDots }}</span>
@@ -398,7 +360,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">HEAT TIME</h2>
                         <span class="text-s">{{ settings.heatTime }} μs</span>
@@ -414,7 +376,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">HEAT INTERVAL</h2>
                         <span class="text-s">{{ settings.heatInterval }} μs</span>
@@ -433,7 +395,7 @@
 
             <section class="grid gap-6 md:grid-cols-3">
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">DENSITY</h2>
                         <span class="text-s">{{ settings.density }}</span>
@@ -449,7 +411,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">BREAK TIME</h2>
                         <span class="text-s">{{ settings.breakTime * 250 }} μs</span>
@@ -465,7 +427,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">LINE HEIGHT</h2>
                         <span class="text-s">{{ settings.lineHeight }} px</span>
@@ -484,7 +446,7 @@
 
             <section class="grid gap-6 md:grid-cols-3">
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">FONT</h2>
                         <span class="text-s">{{ settings.font ? 'B' : 'A' }}</span>
@@ -499,7 +461,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">SIZE</h2>
                         <span class="text-s">{{ sizeLabel }}</span>
@@ -515,7 +477,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">JUSTIFY</h2>
                         <span class="text-s">{{ justifyLabel }}</span>
@@ -535,7 +497,7 @@
 
             <section class="grid gap-6 md:grid-cols-2">
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">CHARSET</h2>
                         <span class="text-s">{{ charsetLabel }}</span>
@@ -552,7 +514,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">CODE PAGE</h2>
                         <span class="text-s">{{ codePageLabel }}</span>
@@ -572,7 +534,7 @@
 
             <section class="grid gap-6 md:grid-cols-2">
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)]">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">TEXT DECORATION</h2>
                         <span class="text-s">{{ decorationLabel }}</span>
@@ -589,7 +551,7 @@
                     </div>
                 </article>
                 <article
-                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(0,255,0,0.08)] space-y-4">
+                    class="ghost-grid border border-green-500/20 rounded-xl p-5 bg-black/40 shadow-[0_0_30px_rgba(117,181,75,0.08)] space-y-4">
                     <header class="flex justify-between items-center text-green-300">
                         <h2 class="text-lg font-mono tracking-wide">FEED CONTROL</h2>
                         <span class="text-s">{{ settings.feed }} rows</span>

@@ -2,7 +2,7 @@
 #include "Bontastic_Thermal.h"
 #include "PrinterControl.h"
 #include "assets/bontastic.h"
-#include "src/printer/assets/congresslogo.h"
+#include "src/printer/assets/40c3.h"
 #include "MeshtasticBLELogger.h"
 #include "EmojiTable.h"
 #include <time.h>
@@ -68,7 +68,7 @@ void printStartupLogo()
     bleLog("Startup bitmap print");
     // printer.gsV0(0, bontastic_width / 8, bontastic_height, bontastic_data, sizeof(bontastic_data));
     bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
-    gsV0WithUpsideDown(congresslogo_width / 8, congresslogo_height, congresslogo_data, sizeof(congresslogo_data), upsideDown);
+    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), upsideDown);
     printer.feed(2);
 }
 

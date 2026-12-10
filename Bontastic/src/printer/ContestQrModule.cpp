@@ -6,7 +6,7 @@
 #include "Bontastic_Thermal.h"
 #include "PrinterControl.h"
 #include "PrintHelpers.h"
-#include "src/printer/assets/congresslogo.h"
+#include "src/printer/assets/40c3.h"
 
 extern Bontastic_Thermal printer;
 
@@ -42,7 +42,7 @@ void contestQrLoop()
     }
 
     bool upsideDown = (settings.decorations & 0x10) != 0;
-    gsV0WithUpsideDown(congresslogo_width / 8, congresslogo_height, congresslogo_data, sizeof(congresslogo_data), upsideDown);
+    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), upsideDown);
     printer.feed(2);
     printer.justify('C');
     printer.qrSelectModel(2);
