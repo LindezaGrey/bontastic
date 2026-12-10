@@ -19,12 +19,13 @@ struct PrinterSettings
     uint8_t codePage;
     char meshName[32];
     char meshPin[16];
+    uint8_t meshProtocol; // 0 = Meshtastic, 1 = MeshCore
     uint8_t printerRxPin;
     uint8_t printerTxPin;
     uint8_t printerErrorPin;
 };
 
-void sendMeshtasticNotification(const char *message);
+#include "../mesh/MeshClient.h"
 
 void setupPrinterControl();
 void printerControlLoop();

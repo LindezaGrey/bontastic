@@ -26,7 +26,9 @@ Bontastic is a small ESP32-based “mesh-to-thermal” gateway:
 
 ## Features
 
+- **Multi-mesh support**: Works with both **Meshtastic** and **MeshCore** nodes; select the protocol via the web UI (or the `MESH_PROTO` BLE setting, 0 = Meshtastic, 1 = MeshCore).
 - **Meshtastic Integration**: Connects to a Meshtastic node via BLE to receive and print messages.
+- **MeshCore Integration**: Connects to a MeshCore companion node over its BLE serial (Nordic-UART) service using the companion protocol — pulls queued messages (`CMD_SYNC_NEXT_MESSAGE`), prints channel ("Sender: text" format) and direct messages, and syncs the device clock at startup. Needs a device with a static BLE passkey (enter it as the pairing PIN).
 - **Thermal Printing**: Prints received text messages.
 - **Web Configuration**: Configure printer settings (heat, density, font, etc.) via a Web Bluetooth interface.
 - **Error Reporting**: Monitors the printer's paper status. If the printer runs out of paper, it broadcasts an "Alert no paper!" notification to the Meshtastic mesh (specifically on the "bontastic" channel if available).

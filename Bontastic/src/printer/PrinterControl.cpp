@@ -8,9 +8,10 @@
 #include "Bontastic_Thermal.h"
 #include "MeshtasticBLELogger.h"
 
+#include "../mesh/MeshClient.h"
+
 extern const char *localDeviceName;
 extern Bontastic_Thermal printer;
-extern volatile bool meshtasticConnected;
 
 static const char *serviceUuid = "5a1a0001-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *fieldUuids[] = {
@@ -53,6 +54,7 @@ enum SettingField : uint8_t
     PrintText,
     MeshName,
     MeshPin,
+    MeshProto,
     PrinterRxPin,
     PrinterTxPin,
     PrintQr,
@@ -75,7 +77,7 @@ static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
 static bool lastMeshLink;
 static bool lastPrinterErrorState = false;
-static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 1, 2, 22};
+static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
 static Preferences printerPrefs;
 static bool prefsReady;
@@ -167,7 +169,7 @@ static void syncMeshLink(bool notify)
     {
         return;
     }
-    meshLinkCharacteristic->setValue(meshtasticConnected ? "1" : "0");
+    meshLinkCharacteristic->setValue(meshIsConnected() ? "1" : "0");
     if (notify)
     {
         meshLinkCharacteristic->notify();
@@ -210,6 +212,8 @@ static const char *fieldLabel(uint8_t field)
         return "MESH_NAME";
     case MeshPin:
         return "MESH_PIN";
+    case MeshProto:
+        return "MESH_PROTO";
     case PrinterRxPin:
         return "PRINTER_RX";
     case PrinterTxPin:
@@ -240,6 +244,7 @@ static const char *fieldKeys[] = {
     nullptr,
     "meshName",
     "meshPin",
+    "meshProtocol",
     "printerRxPin",
     "printerTxPin",
     nullptr,
@@ -348,6 +353,8 @@ static void *fieldSlot(uint8_t field)
         return printerSettings.meshName;
     case MeshPin:
         return printerSettings.meshPin;
+    case MeshProto:
+        return &printerSettings.meshProtocol;
     case PrinterRxPin:
         return &printerSettings.printerRxPin;
     case PrinterTxPin:
@@ -392,6 +399,8 @@ static uint16_t clampField(uint8_t field, int value)
         return constrain(value, 0, 15);
     case CodePage:
         return constrain(value, 0, 47);
+    case MeshProto:
+        return constrain(value, 0, 1);
     case PrinterRxPin:
     case PrinterTxPin:
     case PrinterErrorPin:
@@ -679,7 +688,7 @@ void setupPrinterControl()
     }
 
     meshLinkCharacteristic = service->createCharacteristic(meshLinkUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-    lastMeshLink = meshtasticConnected;
+    lastMeshLink = meshIsConnected();
     syncMeshLink(false);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
@@ -716,7 +725,7 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
-    bool linked = meshtasticConnected;
+    bool linked = meshIsConnected();
     if (linked != lastMeshLink)
     {
         lastMeshLink = linked;
@@ -732,7 +741,7 @@ void printerControlLoop()
         if (currentErrorState)
         {
             bleLog("Printer Error: No Paper");
-            sendMeshtasticNotification("Alert no paper!");
+            sendMeshNotification("Alert no paper!");
         }
         else
         {
