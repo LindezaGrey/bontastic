@@ -5,5 +5,5 @@
 void contestQrSetup();
 void contestQrLoop();
 
-void contestQrSetIntervalMinutes(uint32_t minutes);
-void contestQrSetContent(const char *content);
+// Interval (minutes, 0 = off) and QR content are read from the printer
+// settings (contestMin / contestTxt), configurable via web UI / BLE.

@@ -1,0 +1,42 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum MeshProtocol : uint8_t
+{
+    MESH_MESHTASTIC = 0,
+    MESH_MESHCORE = 1,
+};
+
+// Protocol-agnostic interface for the mesh link.
+// Implementations own their BLE client, wire protocol and message decoding.
+// Printing (PrintHelpers) is called directly by implementations.
+class MeshClient
+{
+public:
+    virtual ~MeshClient() {}
+
+    // Human-readable protocol name ("Meshtastic", "MeshCore").
+    virtual const char *protocolName() const = 0;
+
+    // Blocking setup: scan for the node, connect, secure, subscribe.
+    // Called once from setup(); must be safe to fail (return false) so
+    // the printer still works without a mesh link.
+    virtual bool connect() = 0;
+
+    // Periodic work: receive polling, reconnect attempts, etc.
+    virtual void loop() = 0;
+
+    virtual bool isConnected() const = 0;
+
+    // Broadcast a text message on the mesh (e.g. "Alert no paper!").
+    virtual bool sendMeshNotification(const char *message) = 0;
+};
+
+// Active client management (implemented in MeshClient.cpp)
+MeshClient *meshCreateClient();          // per getPrinterSettings().meshProtocol
+void meshSetClient(MeshClient *client);  // takes ownership
+MeshClient *meshGetClient();
+bool meshIsConnected();
+bool sendMeshNotification(const char *message); // dispatches to active client
