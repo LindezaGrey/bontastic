@@ -187,25 +187,25 @@
                             <option :value="1">MeshCore</option>
                         </select>
                     </div>
-                    <div class="space-y-2">
+                    <div class="space-y-2" v-if="settings.meshProtocol === 0">
                         <label class="text-xs text-green-400/70 uppercase">Meshtastic Name</label>
                         <input type="text" v-model="settings.meshName" @change="updateSetting('meshName')"
                             :disabled="!connected"
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
-                    <div class="space-y-2">
+                    <div class="space-y-2" v-if="settings.meshProtocol === 0">
                         <label class="text-xs text-green-400/70 uppercase">Meshtastic PIN</label>
                         <input type="text" v-model="settings.meshPin" @change="updateSetting('meshPin')"
                             :disabled="!connected"
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
-                    <div class="space-y-2">
+                    <div class="space-y-2" v-if="settings.meshProtocol === 1">
                         <label class="text-xs text-green-400/70 uppercase">MeshCore Name</label>
                         <input type="text" v-model="settings.mcName" @change="updateSetting('mcName')"
                             :disabled="!connected"
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
-                    <div class="space-y-2">
+                    <div class="space-y-2" v-if="settings.meshProtocol === 1">
                         <label class="text-xs text-green-400/70 uppercase">MeshCore PIN</label>
                         <input type="text" v-model="settings.mcPin" @change="updateSetting('mcPin')"
                             :disabled="!connected"
