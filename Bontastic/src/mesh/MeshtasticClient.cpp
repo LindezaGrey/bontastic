@@ -103,6 +103,7 @@ bool MeshtasticClient::connect()
     {
         bleLog("Connect failed");
         NimBLEDevice::deleteClient(client);
+        bleClient = nullptr; // already freed; avoid double-delete in destructor
         return false;
     }
     s_connected = true;
@@ -308,6 +309,11 @@ void MeshtasticClient::drainFromRadio()
 
 void MeshtasticClient::loop()
 {
+    if (!isConnected())
+    {
+        fromRadioPending = false;
+        return;
+    }
     if (fromRadioPending)
     {
         fromRadioPending = false;

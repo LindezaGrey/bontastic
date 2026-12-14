@@ -192,6 +192,7 @@ bool MeshCoreClient::connect()
     {
         bleLog("Connect failed");
         NimBLEDevice::deleteClient(client);
+        bleClient = nullptr; // already freed; avoid double-delete in destructor
         return false;
     }
 
