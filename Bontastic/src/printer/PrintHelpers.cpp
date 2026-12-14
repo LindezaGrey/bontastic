@@ -78,6 +78,7 @@ void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *dat
 void updatePrinterPins(int rx, int tx)
 {
     Serial.end();
+    Serial.setTxBufferSize(1024); // sized so the LED can report ring-buffer fill
     Serial.begin(9600, SERIAL_8N1, rx, tx);
     printer.begin();
     applyPrinterSettings();

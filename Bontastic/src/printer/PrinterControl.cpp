@@ -154,6 +154,13 @@ class UartProbeCallbacks : public NimBLECharacteristicCallbacks
 static UartProbeCallbacks uartProbeCallbacks;
 static bool lastMeshLink;
 static volatile bool meshReconnectPending = false;
+
+// Onboard LED (GPIO2): on while the printer TX path has data pending.
+// GPIO2 is a boot-strap pin, so it is only driven after boot.
+static const uint8_t printerStatusLedPin = 2;
+static const size_t printerTxCapacity = 1024;
+static unsigned long ledSettleStart = 0;
+static bool lastLedState = false;
 static volatile bool meshDisconnectPending = false;
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
@@ -904,6 +911,8 @@ void setupPrinterControl()
     service->start();
     loadSettings();
     pinMode(printerSettings.printerErrorPin, INPUT);
+    pinMode(printerStatusLedPin, OUTPUT);
+    digitalWrite(printerStatusLedPin, LOW);
     applyPrinterConfig();
     for (uint8_t i = 0; i < FieldCount; ++i)
     {
@@ -926,6 +935,23 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
+    // Status LED: on while printer TX ring buffer holds bytes (plus a short
+    // settle window while the UART FIFO drains at 9600 baud).
+    {
+        size_t freeBytes = (size_t)Serial.availableForWrite();
+        bool busy = printerTxCapacity > 0 && freeBytes < printerTxCapacity;
+        if (busy)
+        {
+            ledSettleStart = millis();
+        }
+        bool ledOn = busy || (lastLedState && millis() - ledSettleStart < 200);
+        if (ledOn != lastLedState)
+        {
+            lastLedState = ledOn;
+            digitalWrite(printerStatusLedPin, ledOn ? HIGH : LOW);
+        }
+    }
+
     if (meshDisconnectPending)
     {
         meshDisconnectPending = false;
