@@ -41,6 +41,19 @@ volatile bool MeshtasticClient::s_connected = false;
 
 MeshtasticClient::MeshtasticClient() {}
 
+MeshtasticClient::~MeshtasticClient()
+{
+    if (bleClient)
+    {
+        NimBLEDevice::deleteClient(bleClient);
+        bleClient = nullptr;
+    }
+    fromRadio = nullptr;
+    toRadio = nullptr;
+    fromNum = nullptr;
+    s_connected = false;
+}
+
 bool MeshtasticClient::isConnected() const
 {
     return s_connected && fromRadio != nullptr;
@@ -76,7 +89,8 @@ bool MeshtasticClient::connect()
         return false;
     }
 
-    NimBLEClient *client = NimBLEDevice::createClient();
+    bleClient = NimBLEDevice::createClient();
+    NimBLEClient *client = bleClient;
     if (!client)
     {
         bleLog("Client create failed");

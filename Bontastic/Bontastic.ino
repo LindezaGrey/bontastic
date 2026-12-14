@@ -32,13 +32,20 @@ void setup()
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_KEYBOARD_ONLY);
   NimBLEDevice::setSecurityPasskey(atoi(getPrinterSettings().meshPin));
 
-  // Pick the mesh protocol from settings (Meshtastic / MeshCore)
+  // Pick the mesh protocol from settings (Meshtastic / MeshCore / none)
   mesh = meshCreateClient();
   meshSetClient(mesh);
-  bleLogf("Mesh protocol: %s", mesh->protocolName());
-  if (!mesh->connect())
+  if (mesh)
   {
-    bleLog("Mesh connect failed (continuing without mesh)");
+    bleLogf("Mesh protocol: %s", mesh->protocolName());
+    if (!mesh->connect())
+    {
+      bleLog("Mesh connect failed (continuing without mesh)");
+    }
+  }
+  else
+  {
+    bleLog("Mesh link disabled");
   }
 
   printStartupLogo();

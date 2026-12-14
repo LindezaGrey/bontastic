@@ -7,6 +7,7 @@ enum MeshProtocol : uint8_t
 {
     MESH_MESHTASTIC = 0,
     MESH_MESHCORE = 1,
+    MESH_NONE = 2,
 };
 
 // Protocol-agnostic interface for the mesh link.
@@ -37,6 +38,10 @@ public:
 // Active client management (implemented in MeshClient.cpp)
 MeshClient *meshCreateClient();          // per getPrinterSettings().meshProtocol
 void meshSetClient(MeshClient *client);  // takes ownership
+// Drop the active client (disconnecting its BLE link) and connect a new one
+// per the current meshProtocol setting. Safe to call at runtime. Call from
+// loop() context, NOT from a BLE callback (connect() blocks).
+void meshRecreateClient();
 MeshClient *meshGetClient();
 bool meshIsConnected();
 bool sendMeshNotification(const char *message); // dispatches to active client

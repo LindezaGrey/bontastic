@@ -147,6 +147,7 @@ class UartProbeCallbacks : public NimBLECharacteristicCallbacks
 
 static UartProbeCallbacks uartProbeCallbacks;
 static bool lastMeshLink;
+static volatile bool meshReconnectPending = false;
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
@@ -516,7 +517,7 @@ static uint16_t clampField(uint8_t field, int value)
     case CodePage:
         return constrain(value, 0, 47);
     case MeshProto:
-        return constrain(value, 0, 1);
+        return constrain(value, 0, 2);
     case ContestMin:
         return constrain(value, 0, 255);
     case PrinterRxPin:
@@ -714,7 +715,13 @@ static void handleWrite(uint8_t field, const std::string &payload)
     }
     *slot = static_cast<uint8_t>(clamped);
     syncField(field, true);
-    if (field == PrinterRxPin || field == PrinterTxPin)
+    if (field == MeshProto)
+    {
+        // Hot protocol switch; executed in loop() because connect() blocks
+        // and must not run inside a BLE write callback.
+        meshReconnectPending = true;
+    }
+    else if (field == PrinterRxPin || field == PrinterTxPin)
     {
         updatePrinterPins(printerSettings.printerRxPin, printerSettings.printerTxPin);
     }
@@ -865,6 +872,13 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
+    if (meshReconnectPending)
+    {
+        meshReconnectPending = false;
+        meshRecreateClient();
+        syncMeshLink(true);
+    }
+
     bool linked = meshIsConnected();
     if (linked != lastMeshLink)
     {

@@ -36,6 +36,19 @@ volatile bool MeshCoreClient::s_connected = false;
 
 MeshCoreClient::MeshCoreClient() {}
 
+MeshCoreClient::~MeshCoreClient()
+{
+    if (bleClient)
+    {
+        NimBLEDevice::deleteClient(bleClient);
+        bleClient = nullptr;
+    }
+    rxChar = nullptr;
+    txChar = nullptr;
+    connected = false;
+    s_connected = false;
+}
+
 bool MeshCoreClient::isConnected() const
 {
     return connected && s_connected && rxChar != nullptr;
@@ -165,7 +178,8 @@ bool MeshCoreClient::connect()
         return false;
     }
 
-    NimBLEClient *client = NimBLEDevice::createClient();
+    bleClient = NimBLEDevice::createClient();
+    NimBLEClient *client = bleClient;
     if (!client)
     {
         bleLog("Client create failed");
@@ -250,6 +264,9 @@ bool MeshCoreClient::connect()
 
 void MeshCoreClient::handleFrame(const uint8_t *data, size_t len)
 {
+    // Any traffic means the link works again; restore normal polling.
+    pollIntervalMs = basePollIntervalMs;
+
     uint8_t type = data[0];
 
     switch (type)
@@ -405,13 +422,17 @@ void MeshCoreClient::loop()
         lastPollMs = millis();
         startPolling();
     }
+    // note: poll interval itself is reset in handleFrame() on any traffic
 
-    // Reap a timed-out poll (e.g. a frame was lost)
+    // Reap a timed-out poll (e.g. a frame was lost). Back off exponentially
+    // when the node keeps not answering so we stop spamming it (and the log).
     if (pollPending && millis() - awaitingSince > responseTimeoutMs)
     {
-        bleLog("MeshCore poll timeout");
         pollPending = false;
         awaitingResponse = false;
+        pollIntervalMs = min(pollIntervalMs * 2, maxPollIntervalMs);
+        bleLogf("MeshCore poll timeout (next in %lus)", (unsigned long)(pollIntervalMs / 1000));
+        lastPollMs = millis();
     }
 }
 

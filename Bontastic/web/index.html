@@ -185,6 +185,7 @@
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                             <option :value="0">Meshtastic</option>
                             <option :value="1">MeshCore</option>
+                            <option :value="2">No mesh link</option>
                         </select>
                     </div>
                     <div class="space-y-2" v-if="settings.meshProtocol === 0">
@@ -876,7 +877,8 @@
                 applySetting(key, value) {
                     if (key === 'meshConnected') {
                         this.meshConnected = !!value;
-                        this.pushLog(`meshtastic :: ${this.meshConnected ? 'connected' : 'waiting'}`);
+                        const proto = this.settings.meshProtocol === 1 ? 'meshcore' : (this.settings.meshProtocol === 2 ? 'none' : 'meshtastic');
+                        this.pushLog(`mesh :: ${this.meshConnected ? proto + ' :: connected' : 'waiting (' + proto + ')'}`);
                         return;
                     }
                     if (key === 'printerStatus') {

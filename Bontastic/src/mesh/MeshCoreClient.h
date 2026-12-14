@@ -57,6 +57,8 @@ private:
         PKT_LOG_DATA = 0x88,
     };
 
+    ~MeshCoreClient() override;
+
     void handleFrame(const uint8_t *data, size_t len);
     void handleChannelMsg(const uint8_t *data, size_t len, bool v3);
     void handleContactMsg(const uint8_t *data, size_t len, bool v3);
@@ -77,6 +79,7 @@ private:
     std::string rxCharUUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
     std::string txCharUUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
+    NimBLEClient *bleClient = nullptr;
     NimBLERemoteCharacteristic *rxChar = nullptr; // we write
     NimBLERemoteCharacteristic *txChar = nullptr; // we get notified on
 
@@ -98,7 +101,9 @@ private:
     bool pollPending = false;           // CMD_SYNC_NEXT_MESSAGE outstanding
     bool msgWaiting = false;            // got PUSH_CODE_MSG_WAITING
     unsigned long lastPollMs = 0;
-    static const unsigned long pollIntervalMs = 1000;
+    unsigned long pollIntervalMs = basePollIntervalMs; // grows on poll timeouts (backoff)
+    static const unsigned long basePollIntervalMs = 1000;
+    static const unsigned long maxPollIntervalMs = 30000;
     static const unsigned long responseTimeoutMs = 3000;
     static const size_t maxQueuedFrames = 16;
 };

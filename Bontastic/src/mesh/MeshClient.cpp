@@ -1,5 +1,6 @@
 #include "MeshClient.h"
 #include "../printer/PrinterControl.h"
+#include "../printer/MeshtasticBLELogger.h"
 
 #include "MeshtasticClient.h"
 #include "MeshCoreClient.h"
@@ -12,7 +13,11 @@ MeshClient *meshCreateClient()
     {
         return new MeshCoreClient();
     }
-    return new MeshtasticClient();
+    if (getPrinterSettings().meshProtocol == MESH_MESHTASTIC)
+    {
+        return new MeshtasticClient();
+    }
+    return nullptr; // MESH_NONE: no mesh link
 }
 
 void meshSetClient(MeshClient *client)
@@ -24,6 +29,26 @@ void meshSetClient(MeshClient *client)
 MeshClient *meshGetClient()
 {
     return activeClient;
+}
+
+void meshRecreateClient()
+{
+    // Deleting the old client disconnects its BLE link (its destructor
+    // deletes the NimBLEClient). A MESH_NONE setting yields nullptr, i.e. no
+    // mesh link at all.
+    meshSetClient(meshCreateClient());
+    if (activeClient)
+    {
+        bleLogf("Mesh protocol: %s", activeClient->protocolName());
+        if (!activeClient->connect())
+        {
+            bleLog("Mesh connect failed (continuing without mesh)");
+        }
+    }
+    else
+    {
+        bleLog("Mesh link disabled");
+    }
 }
 
 bool meshIsConnected()

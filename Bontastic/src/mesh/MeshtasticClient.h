@@ -21,6 +21,11 @@ public:
 private:
     friend class MeshtasticCallbacks; // access to private helpers
 
+  public:
+    ~MeshtasticClient() override;
+
+  private:
+
     void decodeFromRadioPacket(const std::string &packet);
     void drainFromRadio();
     void writeWantConfig();
@@ -32,6 +37,7 @@ private:
     const char *uuidToRadio = "f75c76d2-129e-4dad-a1dd-7866124401e7";
     const char *uuidFromNum = "ed9da18c-a800-4f66-a670-aa7547e34453";
 
+    NimBLEClient *bleClient = nullptr;
     NimBLERemoteCharacteristic *fromRadio = nullptr;
     NimBLERemoteCharacteristic *toRadio = nullptr;
     NimBLERemoteCharacteristic *fromNum = nullptr;
