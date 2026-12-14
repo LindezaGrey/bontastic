@@ -84,6 +84,13 @@ bool MeshtasticClient::connect()
 
     const NimBLEAdvertisedDevice *targetDevice = nullptr;
     const char *targetName = getPrinterSettings().meshName;
+    bleLogf("Scan: %d devices found", results.getCount());
+    for (int i = 0; i < results.getCount(); ++i)
+    {
+        const NimBLEAdvertisedDevice *device = results.getDevice(i);
+        std::string name = device->getName();
+        bleLogf("  [%d] %s '%s'", i, device->getAddress().toString().c_str(), name.c_str());
+    }
     for (int i = 0; i < results.getCount(); ++i)
     {
         const NimBLEAdvertisedDevice *device = results.getDevice(i);
@@ -98,7 +105,7 @@ bool MeshtasticClient::connect()
 
     if (!targetDevice)
     {
-        bleLog("Target not found");
+        bleLogf("Target '%s' not found", targetName);
         meshSetStatus("scan: node not found");
         return false;
     }

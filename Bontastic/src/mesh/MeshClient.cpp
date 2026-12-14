@@ -3,6 +3,7 @@
 #include "../printer/MeshtasticBLELogger.h"
 #include "NimBLEDevice.h"
 #include <string.h>
+#include <stdio.h>
 
 #include "MeshtasticClient.h"
 #include "MeshCoreClient.h"
@@ -36,6 +37,18 @@ void meshSetStatus(const char *status)
 const char *meshGetStatus()
 {
     return meshStatusText;
+}
+
+static char meshScanJson[512] = "[]";
+
+const char *meshScanResults()
+{
+    return meshScanJson;
+}
+
+void meshSetScanResults(const char *json)
+{
+    strlcpy(meshScanJson, json, sizeof(meshScanJson));
 }
 
 MeshClient *meshCreateClient()

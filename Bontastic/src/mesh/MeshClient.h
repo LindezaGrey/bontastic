@@ -53,4 +53,10 @@ bool meshIsConnected();
 void meshStatusAttachCharacteristic(NimBLECharacteristic *characteristic);
 void meshSetStatus(const char *status);
 const char *meshGetStatus();
+
+// Last BLE scan results as a JSON array
+// ([{"name":"..","addr":"..","mc":true/false}]); "mc" = advertises the
+// MeshCore serial service. Used by the web UI device dropdown.
+const char *meshScanResults();
+void meshSetScanResults(const char *json);
 bool sendMeshNotification(const char *message); // dispatches to active client

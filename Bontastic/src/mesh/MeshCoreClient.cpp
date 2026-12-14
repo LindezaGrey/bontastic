@@ -3,6 +3,7 @@
 #include "../printer/PrintHelpers.h"
 #include "../printer/PrinterControl.h"
 #include "../printer/MeshtasticBLELogger.h"
+#include <stdio.h>
 
 class MeshCoreCallbacks : public NimBLEClientCallbacks
 {
@@ -165,8 +166,43 @@ bool MeshCoreClient::connect()
     NimBLEScanResults results = scan->getResults(5 * 1000, false);
     bleLog("Scan completed");
 
+    // Build the JSON scan list for the web UI device dropdown (all devices,
+    // flagged with whether they advertise the MeshCore serial service)
+    {
+        std::string json = "[";
+        for (int i = 0; i < results.getCount() && json.size() < 400; ++i)
+        {
+            const NimBLEAdvertisedDevice *device = results.getDevice(i);
+            std::string name = device->getName();
+            std::string esc;
+            for (char ch : name)
+            {
+                if (ch == '"' || ch == '\\')
+                {
+                    esc += '\\';
+                }
+                esc += ch;
+            }
+            bool mc = device->haveServiceUUID() && device->isAdvertisingService(NimBLEUUID(rxServiceUUID));
+            char buf[192];
+            snprintf(buf, sizeof(buf), "%s{\"name\":\"%s\",\"addr\":\"%s\",\"mc\":%s}",
+                     json.size() > 1 ? "," : "", esc.c_str(),
+                     device->getAddress().toString().c_str(), mc ? "true" : "false");
+            json += buf;
+        }
+        json += "]";
+        meshSetScanResults(json.c_str());
+    }
+
     const NimBLEAdvertisedDevice *targetDevice = nullptr;
     const char *targetName = getPrinterSettings().mcName; // MeshCore credentials (empty name = any MeshCore node)
+    bleLogf("Scan: %d devices found", results.getCount());
+    for (int i = 0; i < results.getCount(); ++i)
+    {
+        const NimBLEAdvertisedDevice *device = results.getDevice(i);
+        std::string name = device->getName();
+        bleLogf("  [%d] %s '%s'", i, device->getAddress().toString().c_str(), name.c_str());
+    }
     for (int i = 0; i < results.getCount(); ++i)
     {
         const NimBLEAdvertisedDevice *device = results.getDevice(i);
@@ -187,7 +223,7 @@ bool MeshCoreClient::connect()
 
     if (!targetDevice)
     {
-        bleLog("Target not found");
+        bleLogf("Target '%s' not found", targetName[0] ? targetName : "<any MeshCore node>");
         meshSetStatus("scan: node not found");
         return false;
     }

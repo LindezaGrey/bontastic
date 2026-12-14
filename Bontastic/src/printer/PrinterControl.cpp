@@ -76,6 +76,7 @@ static const uint16_t printerAppearance = 0x03C0;
 static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshStatusUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshConnectUuid = "5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshScanUuid = "5a1a0023-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
@@ -87,6 +88,7 @@ static NimBLECharacteristic *characteristics[FieldCount];
 static NimBLECharacteristic *meshLinkCharacteristic;
 static NimBLECharacteristic *meshStatusCharacteristic;
 static NimBLECharacteristic *meshConnectCharacteristic;
+static NimBLECharacteristic *meshScanCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
@@ -790,6 +792,17 @@ class MeshConnectCallbacks : public NimBLECharacteristicCallbacks
 
 static MeshConnectCallbacks meshConnectCallbacks;
 
+// Read returns the last BLE scan results (JSON) for the web UI dropdown
+class MeshScanCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onRead(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        c->setValue(meshScanResults());
+    }
+};
+
+static MeshScanCallbacks meshScanCallbacks;
+
 class BitmapCallbacks : public NimBLECharacteristicCallbacks
 {
     void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
@@ -855,6 +868,9 @@ void setupPrinterControl()
 
     meshConnectCharacteristic = service->createCharacteristic(meshConnectUuid, NIMBLE_PROPERTY::WRITE);
     meshConnectCharacteristic->setCallbacks(&meshConnectCallbacks);
+
+    meshScanCharacteristic = service->createCharacteristic(meshScanUuid, NIMBLE_PROPERTY::READ);
+    meshScanCharacteristic->setCallbacks(&meshScanCallbacks);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     bitmapCharacteristic->setCallbacks(&bitmapCallbacks);

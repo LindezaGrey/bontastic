@@ -874,7 +874,7 @@
                         if (key === 'meshName' || key === 'meshPin' || key === 'contestQR' || key === 'mcName' || key === 'mcPin') {
                             return text.replace(/\0/g, '');
                         }
-                        if (key === 'meshStatus') {
+                        if (key === 'meshStatus' || key === 'meshScan') {
                             return text.replace(/\0/g, '').trim();
                         }
                         const value = parseInt(text, 10);
@@ -897,6 +897,15 @@
                             this.pushLog('DEVICE :: No Paper');
                         } else {
                             this.pushLog('DEVICE :: Ready');
+                        }
+                        return;
+                    }
+                    if (key === 'meshScan') {
+                        try {
+                            this.meshScanDevices = JSON.parse(value) || [];
+                            this.pushLog(`mesh scan :: ${this.meshScanDevices.length} devices`);
+                        } catch (err) {
+                            console.warn('scan json parse failed', err);
                         }
                         return;
                     }
