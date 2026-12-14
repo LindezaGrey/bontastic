@@ -11,6 +11,31 @@
 
 Bontastic_Thermal printer(&Serial);
 
+// --- Printer access serialization -----------------------------------------
+static SemaphoreHandle_t printMutex = nullptr;
+
+static void ensurePrintMutex()
+{
+    if (!printMutex)
+    {
+        printMutex = xSemaphoreCreateRecursiveMutex();
+    }
+}
+
+PrintJob::PrintJob(TickType_t maxWait) : held(false)
+{
+    ensurePrintMutex();
+    held = xSemaphoreTakeRecursive(printMutex, maxWait) == pdTRUE;
+}
+
+PrintJob::~PrintJob()
+{
+    if (held)
+    {
+        xSemaphoreGiveRecursive(printMutex);
+    }
+}
+
 static uint8_t reverseBits(uint8_t b)
 {
     b = (uint8_t)((b & 0xF0) >> 4) | (uint8_t)((b & 0x0F) << 4);
@@ -21,6 +46,7 @@ static uint8_t reverseBits(uint8_t b)
 
 void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *data, size_t len, bool upsideDown)
 {
+    PrintJob job; // raster transfer must not be interleaved
     if (!data || !len)
     {
         return;
@@ -65,6 +91,7 @@ void printerSetup()
 
 void printStartupLogo()
 {
+    PrintJob job;
     bleLog("Startup bitmap print");
     // printer.gsV0(0, bontastic_width / 8, bontastic_height, bontastic_data, sizeof(bontastic_data));
     bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
@@ -339,6 +366,7 @@ void printBinaryPayload(const uint8_t *data, size_t size)
 void printInfo(const char *label, const char *value)
 {
     bleLogf("%s: %s", label ? label : "", value ? value : "");
+    PrintJob job;
 
     printer.print(label);
     printer.print(": ");

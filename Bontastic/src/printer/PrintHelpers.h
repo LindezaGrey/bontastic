@@ -1,5 +1,23 @@
 #pragma once
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <Arduino.h>
+
+// Serialize printer access between the main loop (big raster prints) and the
+// BLE host task (web-UI-triggered prints/config). Recursive: a job may call
+// other guarded helpers. ALWAYS hold via PrintJob (RAII).
+class PrintJob
+{
+public:
+    explicit PrintJob(TickType_t maxWait = pdMS_TO_TICKS(15000));
+    ~PrintJob();
+    bool ok() const { return held; }
+
+private:
+    bool held;
+};
+
 #include <Arduino.h>
 #include <string>
 

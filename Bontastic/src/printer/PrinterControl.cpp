@@ -229,6 +229,7 @@ static void handleBitmapChunk(const uint8_t *data, size_t len)
 
     if (bitmapReceived == bitmapExpected)
     {
+        PrintJob job;
         bleLog("BMP print");
         bool upsideDown = (printerSettings.decorations & 0x10) != 0;
         gsV0WithUpsideDown(bitmapWidth / 8, bitmapHeight,
@@ -595,6 +596,7 @@ static void logField(uint8_t field, uint16_t value)
 
 static void applyPrinterConfig()
 {
+    PrintJob job; // style commands must not land inside a raster transfer
     printer.setHeatConfig(printerSettings.heatDots, printerSettings.heatTime, printerSettings.heatInterval);
     printer.setPrintDensity(printerSettings.density, printerSettings.breakTime);
     printer.setLineHeight(printerSettings.lineHeight);
@@ -676,6 +678,7 @@ static void handleWrite(uint8_t field, const std::string &payload)
     }
     if (field == PrintText)
     {
+        PrintJob job;
         std::string processed = processTextForPrinter(payload);
         printStyledText(processed);
         printer.feed(2);
@@ -683,6 +686,7 @@ static void handleWrite(uint8_t field, const std::string &payload)
     }
     if (field == PrintQr)
     {
+        PrintJob job;
         printer.qrSelectModel(2);
         printer.qrSetModuleSize(4);
         printer.qrSetErrorCorrection(48);
