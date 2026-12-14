@@ -13,7 +13,6 @@
 
 const char *localDeviceName = "Bontastic Printer";
 
-static MeshClient *mesh = nullptr;
 
 void setup()
 {
@@ -36,8 +35,8 @@ void setup()
   NimBLEDevice::setSecurityPasskey(atoi(getPrinterSettings().meshPin));
 
   // Pick the mesh protocol from settings (Meshtastic / MeshCore / none)
-  mesh = meshCreateClient();
-  meshSetClient(mesh);
+  meshSetClient(meshCreateClient());
+  MeshClient *mesh = meshGetClient();
   if (mesh)
   {
     bleLogf("Mesh protocol: %s", mesh->protocolName());
@@ -62,6 +61,9 @@ void loop()
   contestQrLoop();
 #endif
 
+  // Always read the active client: it changes at runtime via the web UI
+  // (connect/disconnect/protocol switch).
+  MeshClient *mesh = meshGetClient();
   if (mesh)
   {
     mesh->loop();

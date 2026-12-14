@@ -95,6 +95,12 @@ void meshRecreateClient()
     }
 }
 
+void meshDisconnectClient()
+{
+    meshSetClient(nullptr);
+    meshSetStatus("disconnected");
+}
+
 bool meshIsConnected()
 {
     return activeClient && activeClient->isConnected();

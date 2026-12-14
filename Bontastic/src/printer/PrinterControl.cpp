@@ -154,6 +154,7 @@ class UartProbeCallbacks : public NimBLECharacteristicCallbacks
 static UartProbeCallbacks uartProbeCallbacks;
 static bool lastMeshLink;
 static volatile bool meshReconnectPending = false;
+static volatile bool meshDisconnectPending = false;
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
@@ -783,10 +784,19 @@ static PrinterServerCallbacks serverCallbacks;
 // BLE callback).
 class MeshConnectCallbacks : public NimBLECharacteristicCallbacks
 {
-    void onWrite(NimBLECharacteristic *, NimBLEConnInfo &) override
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
     {
-        bleLog("Mesh connect requested");
-        meshReconnectPending = true;
+        std::string v = c->getValue();
+        if (!v.empty() && (v[0] == 'd' || v[0] == 'D'))
+        {
+            bleLog("Mesh disconnect requested");
+            meshDisconnectPending = true;
+        }
+        else
+        {
+            bleLog("Mesh connect requested");
+            meshReconnectPending = true;
+        }
     }
 };
 
@@ -912,6 +922,12 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
+    if (meshDisconnectPending)
+    {
+        meshDisconnectPending = false;
+        meshDisconnectClient();
+        syncMeshLink(true);
+    }
     if (meshReconnectPending)
     {
         meshReconnectPending = false;

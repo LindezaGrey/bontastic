@@ -44,6 +44,8 @@ void meshSetClient(MeshClient *client);  // takes ownership
 // per the current meshProtocol setting. Safe to call at runtime. Call from
 // loop() context, NOT from a BLE callback (connect() blocks).
 void meshRecreateClient();
+// Drop the active client without reconnecting (mesh status -> "disconnected").
+void meshDisconnectClient();
 MeshClient *meshGetClient();
 bool meshIsConnected();
 
