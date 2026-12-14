@@ -164,6 +164,10 @@
                 class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
                 <header class="flex justify-between items-center text-green-300">
                     <h2 class="text-lg font-mono tracking-wide">MESH LINK</h2>
+                    <button @click="connectMesh" :disabled="!connected"
+                        class="px-4 py-1 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        connect mesh
+                    </button>
                     <div class="flex items-center gap-2 text-xs font-mono">
                         <span class="text-green-400/70 uppercase">status</span>
                         <span class="relative flex h-3 w-3">
@@ -626,6 +630,7 @@
             printerErrorPin: '5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002',
             meshConnected: '5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002',
             meshStatus: '5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002',
+            meshConnect: '5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002',
             bitmap: '5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002',
             log: '5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002',
             printerStatus: '5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002'
@@ -834,7 +839,7 @@
                     for (const [key, uuid] of entries) {
                         const characteristic = await this.service.getCharacteristic(uuid);
                         this.characteristics[key] = characteristic;
-                        if (key === 'printText' || key === 'printQr' || key === 'bitmap') {
+                        if (key === 'printText' || key === 'printQr' || key === 'bitmap' || key === 'meshConnect') {
                             continue;
                         }
                         if (key !== 'log') {
@@ -935,6 +940,22 @@
                         const payload = encoder.encode(String(this.settings[key]));
                         await characteristic.writeValue(payload);
                         this.pushLog(`set ${key} -> ${this.settings[key]}`);
+                    } catch (err) {
+                        console.error(err);
+                        this.setStatus('write error');
+                    }
+                },
+                async connectMesh() {
+                    if (!this.connected) {
+                        return;
+                    }
+                    const characteristic = this.characteristics['meshConnect'];
+                    if (!characteristic) {
+                        return;
+                    }
+                    try {
+                        await characteristic.writeValue(encoder.encode('go'));
+                        this.pushLog('mesh :: connect requested');
                     } catch (err) {
                         console.error(err);
                         this.setStatus('write error');

@@ -75,6 +75,7 @@ static const uint16_t printerAppearance = 0x03C0;
 
 static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshStatusUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshConnectUuid = "5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
@@ -85,6 +86,7 @@ static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
 static NimBLECharacteristic *meshLinkCharacteristic;
 static NimBLECharacteristic *meshStatusCharacteristic;
+static NimBLECharacteristic *meshConnectCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
@@ -774,6 +776,20 @@ class PrinterServerCallbacks : public NimBLEServerCallbacks
 
 static PrinterServerCallbacks serverCallbacks;
 
+// Any write here triggers a full mesh (re)connect per the current protocol
+// setting. The actual connect runs in loop() (connect() must not block in a
+// BLE callback).
+class MeshConnectCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *, NimBLEConnInfo &) override
+    {
+        bleLog("Mesh connect requested");
+        meshReconnectPending = true;
+    }
+};
+
+static MeshConnectCallbacks meshConnectCallbacks;
+
 class BitmapCallbacks : public NimBLECharacteristicCallbacks
 {
     void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
@@ -836,6 +852,9 @@ void setupPrinterControl()
 
     meshStatusCharacteristic = service->createCharacteristic(meshStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     meshStatusAttachCharacteristic(meshStatusCharacteristic);
+
+    meshConnectCharacteristic = service->createCharacteristic(meshConnectUuid, NIMBLE_PROPERTY::WRITE);
+    meshConnectCharacteristic->setCallbacks(&meshConnectCallbacks);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     bitmapCharacteristic->setCallbacks(&bitmapCallbacks);
