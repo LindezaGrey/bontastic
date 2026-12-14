@@ -17,6 +17,9 @@ static MeshClient *mesh = nullptr;
 
 void setup()
 {
+  // USB serial for crash backtraces / diagnostics (app logs go over BLE)
+  Serial.begin(115200);
+
   NimBLEDevice::init(localDeviceName);
   setupPrinterControl();
   printerSetup();

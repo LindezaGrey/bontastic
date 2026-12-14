@@ -1,11 +1,42 @@
 #include "MeshClient.h"
 #include "../printer/PrinterControl.h"
 #include "../printer/MeshtasticBLELogger.h"
+#include "NimBLEDevice.h"
+#include <string.h>
 
 #include "MeshtasticClient.h"
 #include "MeshCoreClient.h"
 
 static MeshClient *activeClient = nullptr;
+
+static char meshStatusText[64] = "idle";
+static NimBLECharacteristic *meshStatusCharacteristic = nullptr;
+
+void meshStatusAttachCharacteristic(NimBLECharacteristic *characteristic)
+{
+    meshStatusCharacteristic = characteristic;
+    characteristic->setValue(meshStatusText);
+}
+
+void meshSetStatus(const char *status)
+{
+    if (strncmp(meshStatusText, status, sizeof(meshStatusText)) == 0)
+    {
+        return;
+    }
+    strlcpy(meshStatusText, status, sizeof(meshStatusText));
+    bleLogf("Mesh status: %s", meshStatusText);
+    if (meshStatusCharacteristic)
+    {
+        meshStatusCharacteristic->setValue(meshStatusText);
+        meshStatusCharacteristic->notify();
+    }
+}
+
+const char *meshGetStatus()
+{
+    return meshStatusText;
+}
 
 MeshClient *meshCreateClient()
 {

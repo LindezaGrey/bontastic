@@ -46,6 +46,12 @@ private:
     std::map<std::string, int> channelIndices;
 
     uint32_t wantConfigId = 0;
+
+    // Link recovery state
+    unsigned long lastAttemptMs = 0;
+    unsigned long retryMs = baseRetryMs;
+    static const unsigned long baseRetryMs = 15000;
+    static const unsigned long maxRetryMs = 60000;
     volatile bool fromRadioPending = false;
     static const int maxNotifyQueue = 8;
     volatile int notifyQueueCount = 0;

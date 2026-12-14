@@ -141,11 +141,24 @@ const char *MeshCoreClient::channelName(uint8_t idx) const
 
 bool MeshCoreClient::connect()
 {
+    // Make re-entrant: clean up any previous (possibly half-connected) attempt
+    if (bleClient)
+    {
+        NimBLEDevice::deleteClient(bleClient);
+        bleClient = nullptr;
+    }
+    rxChar = nullptr;
+    txChar = nullptr;
     connected = false;
+    s_connected = false;
+    pollPending = false;
+    awaitingResponse = false;
+    msgWaiting = false;
 
     // MeshCore firmware pairs with a static passkey (SC + MITM + bonding),
     // unlike the Meshtastic path, so tighten security before scanning.
     NimBLEDevice::setSecurityAuth(true, true, true);
+    meshSetStatus("scanning");
 
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setActiveScan(true);
@@ -175,6 +188,7 @@ bool MeshCoreClient::connect()
     if (!targetDevice)
     {
         bleLog("Target not found");
+        meshSetStatus("scan: node not found");
         return false;
     }
 
@@ -193,6 +207,7 @@ bool MeshCoreClient::connect()
         bleLog("Connect failed");
         NimBLEDevice::deleteClient(client);
         bleClient = nullptr; // already freed; avoid double-delete in destructor
+        meshSetStatus("connect failed");
         return false;
     }
 
@@ -214,6 +229,7 @@ bool MeshCoreClient::connect()
     if (!rxChar || !txChar)
     {
         bleLog("MeshCore characteristics missing");
+        meshSetStatus("error: characteristics missing");
         return false;
     }
 
@@ -260,6 +276,8 @@ bool MeshCoreClient::connect()
     }
 
     bleLog("MeshCore ready");
+    meshSetStatus("connected");
+    retryMs = baseRetryMs;
     return true;
 }
 
@@ -410,6 +428,15 @@ void MeshCoreClient::loop()
 {
     if (!isConnected())
     {
+        // Link recovery: retry with exponential backoff (baseRetryMs..maxRetryMs)
+        if (millis() - lastAttemptMs >= retryMs)
+        {
+            lastAttemptMs = millis();
+            retryMs = min(retryMs * 2, maxRetryMs);
+            bleLogf("MeshCore reconnect attempt (next in %lus)", (unsigned long)(retryMs / 1000));
+            meshSetStatus("disconnected, retrying");
+            connect();
+        }
         return;
     }
 

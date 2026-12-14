@@ -101,6 +101,12 @@ private:
     bool pollPending = false;           // CMD_SYNC_NEXT_MESSAGE outstanding
     bool msgWaiting = false;            // got PUSH_CODE_MSG_WAITING
     unsigned long lastPollMs = 0;
+
+    // Link recovery state
+    unsigned long lastAttemptMs = 0;
+    unsigned long retryMs = baseRetryMs;
+    static const unsigned long baseRetryMs = 15000;
+    static const unsigned long maxRetryMs = 60000;
     unsigned long pollIntervalMs = basePollIntervalMs; // grows on poll timeouts (backoff)
     static const unsigned long basePollIntervalMs = 1000;
     static const unsigned long maxPollIntervalMs = 30000;

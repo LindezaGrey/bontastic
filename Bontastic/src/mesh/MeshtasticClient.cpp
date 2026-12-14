@@ -61,7 +61,20 @@ bool MeshtasticClient::isConnected() const
 
 bool MeshtasticClient::connect()
 {
+    // Make re-entrant: clean up any previous (possibly half-connected) attempt
+    if (bleClient)
+    {
+        NimBLEDevice::deleteClient(bleClient);
+        bleClient = nullptr;
+    }
+    fromRadio = nullptr;
+    toRadio = nullptr;
+    fromNum = nullptr;
+    configComplete = false;
+    fromRadioPending = false;
     s_connected = false;
+
+    meshSetStatus("scanning");
     NimBLEDevice::setSecurityAuth(false, false, false); // Meshtastic's pairing profile
 
     NimBLEScan *scan = NimBLEDevice::getScan();
@@ -86,6 +99,7 @@ bool MeshtasticClient::connect()
     if (!targetDevice)
     {
         bleLog("Target not found");
+        meshSetStatus("scan: node not found");
         return false;
     }
 
@@ -94,6 +108,7 @@ bool MeshtasticClient::connect()
     if (!client)
     {
         bleLog("Client create failed");
+        meshSetStatus("error: client create failed");
         return false;
     }
 
@@ -104,6 +119,7 @@ bool MeshtasticClient::connect()
         bleLog("Connect failed");
         NimBLEDevice::deleteClient(client);
         bleClient = nullptr; // already freed; avoid double-delete in destructor
+        meshSetStatus("connect failed");
         return false;
     }
     s_connected = true;
@@ -140,6 +156,7 @@ bool MeshtasticClient::connect()
     if (!service)
     {
         bleLog("Service not found");
+        meshSetStatus("error: mesh service missing");
         return false;
     }
 
@@ -178,6 +195,15 @@ bool MeshtasticClient::connect()
         bleLog("FromNum subscribe failed");
     }
 
+    if (configComplete)
+    {
+        meshSetStatus("connected");
+        retryMs = baseRetryMs;
+    }
+    else
+    {
+        meshSetStatus("handshake timeout");
+    }
     return configComplete;
 }
 
@@ -312,6 +338,15 @@ void MeshtasticClient::loop()
     if (!isConnected())
     {
         fromRadioPending = false;
+        // Link recovery: retry with exponential backoff (baseRetryMs..maxRetryMs)
+        if (millis() - lastAttemptMs >= retryMs)
+        {
+            lastAttemptMs = millis();
+            retryMs = min(retryMs * 2, maxRetryMs);
+            bleLogf("Meshtastic reconnect attempt (next in %lus)", (unsigned long)(retryMs / 1000));
+            meshSetStatus("disconnected, retrying");
+            connect();
+        }
         return;
     }
     if (fromRadioPending)

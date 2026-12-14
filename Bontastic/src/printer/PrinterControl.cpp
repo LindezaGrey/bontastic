@@ -74,6 +74,7 @@ enum SettingField : uint8_t
 static const uint16_t printerAppearance = 0x03C0;
 
 static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshStatusUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
@@ -83,6 +84,7 @@ static const char *uartProbeUuid = "5a1a001e-8f19-4a86-9a9e-7b4f7f9b0002";
 static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
 static NimBLECharacteristic *meshLinkCharacteristic;
+static NimBLECharacteristic *meshStatusCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
@@ -831,6 +833,9 @@ void setupPrinterControl()
     meshLinkCharacteristic = service->createCharacteristic(meshLinkUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     lastMeshLink = meshIsConnected();
     syncMeshLink(false);
+
+    meshStatusCharacteristic = service->createCharacteristic(meshStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+    meshStatusAttachCharacteristic(meshStatusCharacteristic);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     bitmapCharacteristic->setCallbacks(&bitmapCallbacks);

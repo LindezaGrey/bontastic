@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+class NimBLECharacteristic;
+
 enum MeshProtocol : uint8_t
 {
     MESH_MESHTASTIC = 0,
@@ -44,4 +46,11 @@ void meshSetClient(MeshClient *client);  // takes ownership
 void meshRecreateClient();
 MeshClient *meshGetClient();
 bool meshIsConnected();
+
+// Human-readable mesh link status ("connected", "disconnected, retrying",
+// "scan: no node found", ...). Registered status characteristic notifies on
+// change; web UI can read it for error retrieval.
+void meshStatusAttachCharacteristic(NimBLECharacteristic *characteristic);
+void meshSetStatus(const char *status);
+const char *meshGetStatus();
 bool sendMeshNotification(const char *message); // dispatches to active client

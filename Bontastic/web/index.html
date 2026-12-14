@@ -174,7 +174,7 @@
                             </span>
                         </span>
                         <span :class="`${meshConnected ? 'text-[--color-primary]' : 'text-[--color-secondary]'}`">{{
-                            meshConnected ? 'connected' : 'waiting' }}</span>
+                            meshStatusText || (meshConnected ? 'connected' : 'waiting') }}</span>
                     </div>
                 </header>
                 <div class="grid gap-4 md:grid-cols-3">
@@ -625,6 +625,7 @@
             printQr: '5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002',
             printerErrorPin: '5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002',
             meshConnected: '5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002',
+            meshStatus: '5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002',
             bitmap: '5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002',
             log: '5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002',
             printerStatus: '5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002'
@@ -644,6 +645,7 @@
                     boundDisconnect: null,
                     connected: false,
                     connecting: false,
+                    meshStatusText: '',
                     notificationsEnabled: false,
                     statusText: 'standby',
                     printerStatus: false,
@@ -867,6 +869,9 @@
                         if (key === 'meshName' || key === 'meshPin' || key === 'contestQR' || key === 'mcName' || key === 'mcPin') {
                             return text.replace(/\0/g, '');
                         }
+                        if (key === 'meshStatus') {
+                            return text.replace(/\0/g, '').trim();
+                        }
                         const value = parseInt(text, 10);
                         return Number.isFinite(value) ? value : null;
                     } catch (err) {
@@ -888,6 +893,11 @@
                         } else {
                             this.pushLog('DEVICE :: Ready');
                         }
+                        return;
+                    }
+                    if (key === 'meshStatus') {
+                        this.meshStatusText = value;
+                        this.pushLog(`mesh status :: ${value}`);
                         return;
                     }
                     if (Object.prototype.hasOwnProperty.call(this.settings, key)) {
