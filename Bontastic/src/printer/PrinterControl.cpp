@@ -77,6 +77,7 @@ static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshStatusUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshConnectUuid = "5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *meshScanUuid = "5a1a0023-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *printerFlushUuid = "5a1a0024-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
@@ -94,6 +95,7 @@ static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
 static NimBLECharacteristic *rawPrintCharacteristic;
 static NimBLECharacteristic *uartProbeCharacteristic;
+static NimBLECharacteristic *printerFlushCharacteristic;
 
 // UART probe (debug): write [rxPin, txPin, n, bytes...] rebinds the printer
 // UART to the given pins, transmits the bytes and collects the reply for
@@ -152,6 +154,34 @@ class UartProbeCallbacks : public NimBLECharacteristicCallbacks
 };
 
 static UartProbeCallbacks uartProbeCallbacks;
+
+// Clear the printer's own buffers: overwrite its RX buffer with NUL bytes
+// (ignored by ESC/POS parsers), wait for them to flush through, then send
+// ESC @ (initialize) to clear the print buffer. Runs in the BLE task, so
+// bounded work only.
+class PrinterFlushCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *, NimBLEConnInfo &) override
+    {
+        PrintJob job;
+        bleLog("Printer flush requested");
+        static uint8_t nuls[256] = {0};
+        for (int i = 0; i < 8; ++i)
+        {
+            Serial.write(nuls, sizeof(nuls)); // ~2 KB: flood the RX buffer
+        }
+        Serial.flush(); // wait until actually transmitted
+        for (int i = 0; i < 4; ++i)
+        {
+            Serial.write(0x1B);
+            Serial.write(0x40); // ESC @ initialize
+        }
+        Serial.flush();
+        bleLog("Printer flushed");
+    }
+};
+
+static PrinterFlushCallbacks printerFlushCallbacks;
 static bool lastMeshLink;
 static volatile bool meshReconnectPending = false;
 
@@ -904,6 +934,9 @@ void setupPrinterControl()
 
     uartProbeCharacteristic = service->createCharacteristic(uartProbeUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     uartProbeCharacteristic->setCallbacks(&uartProbeCallbacks);
+
+    printerFlushCharacteristic = service->createCharacteristic(printerFlushUuid, NIMBLE_PROPERTY::WRITE);
+    printerFlushCharacteristic->setCallbacks(&printerFlushCallbacks);
 
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
