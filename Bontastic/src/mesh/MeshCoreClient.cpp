@@ -20,14 +20,23 @@ class MeshCoreCallbacks : public NimBLEClientCallbacks
 
     void onPassKeyEntry(NimBLEConnInfo &info) override
     {
-        bleLog("Passkey requested");
-        uint32_t passkey = atoi(getPrinterSettings().meshPin);
+        bleLogf("Passkey requested (%s)", info.getAddress().toString().c_str());
+        // NOTE: this is the Meshtastic pairing PIN field; the MeshCore PIN
+        // (mcPin) must match the static passkey configured on the MeshCore
+        // device, otherwise the peer rejects pairing and drops the link.
+        uint32_t passkey = atoi(getPrinterSettings().mcPin);
+        if (passkey == 0 || passkey > 999999)
+        {
+            passkey = 123456;
+        }
+        bleLogf("Injecting %d-digit passkey", (int)snprintf(nullptr, 0, "%u", passkey));
         NimBLEDevice::injectPassKey(info, passkey);
     }
 
-    void onAuthenticationComplete(NimBLEConnInfo &) override
+    void onAuthenticationComplete(NimBLEConnInfo &info) override
     {
-        bleLog("Bonded");
+        bleLogf("Auth result: bonded=%d encrypted=%d authenticated=%d",
+                info.isBonded(), info.isEncrypted(), info.isAuthenticated());
     }
 };
 
@@ -251,6 +260,22 @@ bool MeshCoreClient::connect()
     if (!client->secureConnection())
     {
         bleLog("Secure start failed");
+        // Retry once: a stale bond on the MeshCore node (e.g. from an earlier
+        // attempt with different keys or a full bond table) can make the peer
+        // reject or stall the first pairing attempt.
+        if (client->isConnected())
+        {
+            bleLog("Retrying pairing");
+            NimBLEDevice::deleteAllBonds();
+            if (!client->secureConnection())
+            {
+                bleLog("Secure retry failed");
+            }
+        }
+        else
+        {
+            bleLog("Peer dropped link during pairing (passkey mismatch or peer bond table full)");
+        }
     }
 
     NimBLERemoteService *service = client->getService(rxServiceUUID);
@@ -326,8 +351,10 @@ void MeshCoreClient::handleFrame(const uint8_t *data, size_t len)
 
     switch (type)
     {
-    case PKT_OK:
     case PKT_ERROR:
+        sendFailed = true;
+        [[fallthrough]];
+    case PKT_OK:
     case PKT_MSG_SENT:
     case PKT_SELF_INFO:
     case PKT_NO_MORE_MSGS:
@@ -359,10 +386,12 @@ void MeshCoreClient::handleFrame(const uint8_t *data, size_t len)
         break;
 
     case PKT_CHANNEL_MSG_RECV:
+        bleLogf("MeshCore frame 0x%02X (ch msg, len=%u)", type, (unsigned)len);
         handleChannelMsg(data, len, false);
         break;
 
     case PKT_CHANNEL_MSG_RECV_V3:
+        bleLogf("MeshCore frame 0x%02X (ch msg v3, len=%u)", type, (unsigned)len);
         handleChannelMsg(data, len, true);
         break;
 
@@ -383,10 +412,46 @@ void MeshCoreClient::handleFrame(const uint8_t *data, size_t len)
     case PKT_ACK:
     case PKT_CURR_TIME:
     case PKT_BATT:
+        break;
     default:
-        // ignore
+        bleLogf("MeshCore unhandled frame 0x%02X (len=%u)", type, (unsigned)len);
         break;
     }
+}
+
+bool MeshCoreClient::isDuplicate(uint32_t hash) const
+{
+    for (size_t i = 0; i < dedupSize; ++i)
+    {
+        if (dedup[i] == hash && hash != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint32_t fingerprint(uint32_t ts, uint8_t a, uint8_t b, const char *text, size_t len)
+{
+    // FNV-1a over timestamp + source bytes + text start
+    uint32_t h = 2166136261u;
+    auto mix = [&h](uint8_t byte)
+    {
+        h ^= byte;
+        h *= 16777619u;
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        mix((uint8_t)(ts >> (i * 8)));
+    }
+    mix(a);
+    mix(b);
+    size_t n = len < 16 ? len : 16;
+    for (size_t i = 0; i < n; ++i)
+    {
+        mix((uint8_t)text[i]);
+    }
+    return h;
 }
 
 void MeshCoreClient::handleChannelMsg(const uint8_t *data, size_t len, bool v3)
@@ -395,7 +460,10 @@ void MeshCoreClient::handleChannelMsg(const uint8_t *data, size_t len, bool v3)
     // V3:       [0]=0x11, [1]=snr, [2..3]=rsvd, [4]=ch_idx, [5]=path, [6]=txt_type, [7..10]=ts, [11..]=text
     size_t ofs = v3 ? 4 : 1;
     if (len < ofs + 7)
+    {
+        bleLogf("MeshCore ch msg too short (len=%u v3=%d)", (unsigned)len, v3);
         return;
+    }
 
     uint8_t chIdx = data[ofs];
     // data[ofs+1] = path_len, data[ofs+2] = txt_type
@@ -403,6 +471,8 @@ void MeshCoreClient::handleChannelMsg(const uint8_t *data, size_t len, bool v3)
     memcpy(&ts, &data[ofs + 3], 4);
     const char *text = (const char *)&data[ofs + 7];
     size_t textLen = len - (ofs + 7);
+    bleLogf("MeshCore ch msg: ch=%u type=%u len=%u txt='%.*s'",
+            chIdx, data[ofs + 2], (unsigned)textLen, (int)std::min(textLen, (size_t)48), text);
 
     // Group messages arrive as "<sender>: <msg>" (see BaseChatMesh::sendGroupMessage)
     std::string textStr(text, textLen);
@@ -414,7 +484,17 @@ void MeshCoreClient::handleChannelMsg(const uint8_t *data, size_t len, bool v3)
         textStr = textStr.substr(sep + 2);
     }
 
-    printTextMessage((const uint8_t *)textStr.data(), textStr.size(), sender.c_str(), ts);
+    uint32_t fp = fingerprint(ts, chIdx, data[ofs + 2], textStr.data(), textStr.size());
+    if (isDuplicate(fp))
+    {
+        bleLogf("MeshCore duplicate suppressed: ch=%u ts=%u", chIdx, (unsigned)ts);
+        return;
+    }
+    dedup[dedupNext] = fp;
+    dedupNext = (dedupNext + 1) % dedupSize;
+
+    printTextMessage((const uint8_t *)textStr.data(), textStr.size(), sender.c_str(), ts,
+                     channelName(chIdx));
 }
 
 void MeshCoreClient::handleContactMsg(const uint8_t *data, size_t len, bool v3)
@@ -444,6 +524,15 @@ void MeshCoreClient::handleContactMsg(const uint8_t *data, size_t len, bool v3)
     }
     if (p > len)
         return;
+
+    uint32_t fp = fingerprint(ts, data[ofs + 1], data[ofs + 2], (const char *)&data[p], len - p);
+    if (isDuplicate(fp))
+    {
+        bleLogf("MeshCore duplicate suppressed: contact ts=%u", (unsigned)ts);
+        return;
+    }
+    dedup[dedupNext] = fp;
+    dedupNext = (dedupNext + 1) % dedupSize;
 
     printTextMessage(&data[p], len - p, sender, ts);
 }
@@ -539,10 +628,12 @@ bool MeshCoreClient::sendMeshNotification(const char *message)
         return false;
     }
 
-    // Wait briefly for the send confirmation (PKT_MSG_SENT or PKT_OK)
+    // Wait briefly for the send confirmation (PKT_MSG_SENT or PKT_OK).
+    // PKT_ERROR means the device rejected the message.
     unsigned long deadline = millis() + 3000;
     awaitingResponse = true;
     awaitingSince = millis();
+    sendFailed = false;
     while (millis() < deadline && awaitingResponse)
     {
         drainIncoming();
@@ -550,6 +641,12 @@ bool MeshCoreClient::sendMeshNotification(const char *message)
             break;
         delay(10);
     }
+    bool ok = awaitingResponse ? false : !sendFailed;
     awaitingResponse = false;
-    return true;
+    if (!ok)
+    {
+        bleLogf("MeshCore send to channel %d failed (%s)", chIdx,
+                sendFailed ? "device returned ERROR" : "no confirmation");
+    }
+    return ok;
 }

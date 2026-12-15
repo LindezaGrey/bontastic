@@ -42,8 +42,7 @@ void contestQrLoop()
     }
 
     PrintJob job; // hold the printer for the whole QR sheet
-    bool upsideDown = (settings.decorations & 0x10) != 0;
-    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), upsideDown);
+    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), printerFlipActive());
     printer.feed(2);
     printer.justify('C');
     printer.qrSelectModel(2);

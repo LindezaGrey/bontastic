@@ -100,6 +100,16 @@ private:
     bool channelsFetched = false;
     bool pollPending = false;           // CMD_SYNC_NEXT_MESSAGE outstanding
     bool msgWaiting = false;            // got PUSH_CODE_MSG_WAITING
+    bool sendFailed = false;            // last command got PKT_ERROR
+
+    // Duplicate suppression: a MeshCore node that reboots (power loss) can
+    // replay recent messages; we keep a small ring of fingerprints of messages
+    // we already printed and drop replays.
+    static const size_t dedupSize = 32;
+    uint32_t dedup[dedupSize] = {0};
+    size_t dedupNext = 0;
+    bool isDuplicate(uint32_t hash) const;
+
     unsigned long lastPollMs = 0;
 
     // Link recovery state
