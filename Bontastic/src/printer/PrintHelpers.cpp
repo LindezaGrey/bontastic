@@ -9,7 +9,12 @@
 #include <vector>
 #include <sstream>
 
-Bontastic_Thermal printer(&Serial);
+// The printer gets its own hardware UART (UART2) so that UART0 (Serial) is
+// reserved for the USB debug console — crash backtraces or debug output must
+// never end up on the thermal paper.
+static HardwareSerial printerSerial(2);
+HardwareSerial &printerUart = printerSerial;
+Bontastic_Thermal printer(&printerSerial);
 
 // --- Printer access serialization -----------------------------------------
 static SemaphoreHandle_t printMutex = nullptr;
@@ -77,9 +82,9 @@ void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *dat
 
 void updatePrinterPins(int rx, int tx)
 {
-    Serial.end();
-    Serial.setTxBufferSize(1024); // sized so the LED can report ring-buffer fill
-    Serial.begin(9600, SERIAL_8N1, rx, tx);
+    printerUart.end();
+    printerUart.setTxBufferSize(1024); // sized so the LED can report ring-buffer fill
+    printerUart.begin(9600, SERIAL_8N1, rx, tx);
     printer.begin();
     applyPrinterSettings();
 }
@@ -95,8 +100,7 @@ void printStartupLogo()
     PrintJob job;
     bleLog("Startup bitmap print");
     // printer.gsV0(0, bontastic_width / 8, bontastic_height, bontastic_data, sizeof(bontastic_data));
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
-    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), upsideDown);
+    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), printerFlipActive());
     printer.feed(2);
 }
 
@@ -273,7 +277,7 @@ static std::vector<std::string> wrapText(const std::string &text, size_t maxWidt
 
 void printStyledText(const std::string &text)
 {
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
+    bool upsideDown = printerFlipActive();
     if (upsideDown)
     {
         std::vector<std::string> lines = wrapText(text, getCharsPerLine());
@@ -288,9 +292,18 @@ void printStyledText(const std::string &text)
     }
 }
 
-void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint32_t timestamp)
+void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint32_t timestamp,
+                      const char *channel)
 {
     bleLogf("TEXT %u bytes", (unsigned)size);
+
+    // Debug mirror to the USB console (Serial is debug-only, never the printer).
+    // Format: MSG <sender> <channel|direct> <ts>: <text>
+    Serial.printf("MSG %s %s %u: %.*s\n",
+                  sender && sender[0] ? sender : "?",
+                  channel && channel[0] ? channel : "direct",
+                  (unsigned)timestamp,
+                  (int)size, (const char *)data);
 
     // Compact timestamp: "dd.mm. HH:MM" (saves ~1 line vs full date+seconds)
     time_t t = (time_t)timestamp;
@@ -302,33 +315,56 @@ void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint
     std::string processed = processTextForPrinter(utf8);
     std::vector<std::string> lines = wrapText(processed, getCharsPerLine());
 
-    // Compact header: one font-B line, inverted " Sender " followed by the
-    // short time. Replaces the old dash divider + "From: "+"Time:" lines.
-    std::string senderStr(sender ? sender : "?");
-    size_t maxSender = getCharsPerLine() - strlen(timeBuf) - 2;
+    // Compact header: one font-B line, inverted " Sender ", then the short
+    // time and the source tag (channel name, or "direct" for DMs).
+    // Layout: [ Sender ] dd.mm. HH:MM <tag>, everything fits charsPerLine.
+    std::string tag(channel && channel[0] ? channel : "direct");
+    size_t width = getCharsPerLine();
+    // Total line: (" "+sender+" ") + " "+time+" "+tag ≤ width.
+    // Leave room for at least a 1-char sender.
+    size_t tagMax = width > 16 ? width - 16 : 1;
+    if (tag.size() > tagMax)
+    {
+        tag = tag.substr(0, tagMax);
+    }
+    std::string senderStr(sender && sender[0] ? sender : "?");
+    size_t maxSender = width - (2 + 1 + strlen(timeBuf) + 1 + tag.size());
+    if (maxSender < 1)
+        maxSender = 1;
     if (senderStr.size() > maxSender)
     {
         senderStr = senderStr.substr(0, maxSender);
     }
 
-    printer.setFont('B');
-    printer.inverseOn();
-    printer.print((" " + senderStr + " ").c_str());
-    printer.inverseOff();
-    printer.print(" ");
-    printer.println(timeBuf);
-    applyPrinterSettings(); // restore font/size/decorations for the body
+    bool upsideDown = printerFlipActive();
 
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
+    // When flipped (sheet is read after rotating 180°), the first printed
+    // line ends up at the BOTTOM of the reading view — so print the body
+    // (in reverse order) first and the header LAST to land on top.
+    auto printHeader = [&]()
+    {
+        printer.setFont('B');
+        printer.inverseOn();
+        printer.print((" " + senderStr + " ").c_str());
+        printer.inverseOff();
+        printer.print(" ");
+        printer.print(timeBuf);
+        printer.print(" ");
+        printer.println(tag.c_str());
+        applyPrinterSettings(); // restore font/size/decorations for the body
+    };
+
     if (upsideDown)
     {
         for (auto it = lines.rbegin(); it != lines.rend(); ++it)
         {
             printer.println(it->c_str());
         }
+        printHeader();
     }
     else
     {
+        printHeader();
         for (const auto &line : lines)
         {
             printer.println(line.c_str());
