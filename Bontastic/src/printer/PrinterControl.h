@@ -27,6 +27,7 @@ struct PrinterSettings
     uint8_t printerRxPin;
     uint8_t printerTxPin;
     uint8_t printerErrorPin;
+    uint8_t flip180;      // printer mounted upside-down: rotate all output 180°
 };
 
 #include "../mesh/MeshClient.h"
@@ -36,3 +37,4 @@ void printerControlLoop();
 bool printerErrorActive(); // true while paper-out error is latched
 const PrinterSettings &getPrinterSettings();
 void applyPrinterSettings();
+bool printerFlipActive(); // true when output must be rotated 180° (mount or decoration)

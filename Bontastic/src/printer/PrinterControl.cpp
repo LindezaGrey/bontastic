@@ -39,7 +39,8 @@ static const char *fieldUuids[] = {
     "5a1a001b-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001c-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002"};
+    "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0025-8f19-4a86-9a9e-7b4f7f9b0002"};
 
 enum SettingField : uint8_t
 {
@@ -68,6 +69,7 @@ enum SettingField : uint8_t
     PrinterTxPin,
     PrintQr,
     PrinterErrorPin,
+    Flip180,
     FieldCount
 };
 
@@ -114,22 +116,22 @@ static void uartProbe(const uint8_t *data, size_t len)
     {
         n = len - 3;
     }
-    Serial.end();
-    Serial.begin(9600, SERIAL_8N1, rx, tx);
-    Serial.write(&data[3], n);
-    Serial.flush();
+    printerUart.end();
+    printerUart.begin(9600, SERIAL_8N1, rx, tx);
+    printerUart.write(&data[3], n);
+    printerUart.flush();
     uartProbeReply.clear();
     unsigned long t0 = millis();
     while (millis() - t0 < 500)
     {
-        while (Serial.available() > 0)
+        while (printerUart.available() > 0)
         {
-            uartProbeReply.push_back((uint8_t)Serial.read());
+            uartProbeReply.push_back((uint8_t)printerUart.read());
         }
         delay(5);
     }
-    Serial.end();
-    Serial.begin(9600, SERIAL_8N1, getPrinterSettings().printerRxPin, getPrinterSettings().printerTxPin);
+    printerUart.end();
+    printerUart.begin(9600, SERIAL_8N1, getPrinterSettings().printerRxPin, getPrinterSettings().printerTxPin);
 }
 
 class UartProbeCallbacks : public NimBLECharacteristicCallbacks
@@ -168,15 +170,15 @@ class PrinterFlushCallbacks : public NimBLECharacteristicCallbacks
         static uint8_t nuls[256] = {0};
         for (int i = 0; i < 8; ++i)
         {
-            Serial.write(nuls, sizeof(nuls)); // ~2 KB: flood the RX buffer
+            printerUart.write(nuls, sizeof(nuls)); // ~2 KB: flood the RX buffer
         }
-        Serial.flush(); // wait until actually transmitted
+        printerUart.flush(); // wait until actually transmitted
         for (int i = 0; i < 4; ++i)
         {
-            Serial.write(0x1B);
-            Serial.write(0x40); // ESC @ initialize
+            printerUart.write(0x1B);
+            printerUart.write(0x40); // ESC @ initialize
         }
-        Serial.flush();
+        printerUart.flush();
         bleLog("Printer flushed");
     }
 };
@@ -193,7 +195,7 @@ static unsigned long ledSettleStart = 0;
 static bool lastLedState = false;
 static volatile bool meshDisconnectPending = false;
 static bool lastPrinterErrorState = false;
-static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 1, 2, 22};
+static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", 16, 17, 22, 1};
 static PrinterSettings printerSettings = defaultSettings;
 static Preferences printerPrefs;
 static bool prefsReady;
@@ -377,7 +379,8 @@ static const char *fieldKeys[] = {
     "printerRxPin",
     "printerTxPin",
     nullptr,
-    "printerErrPin"};
+    "printerErrPin",
+    "flip180"};
 
 static void *fieldSlot(uint8_t field);
 
@@ -523,6 +526,8 @@ static void *fieldSlot(uint8_t field)
         return &printerSettings.printerTxPin;
     case PrinterErrorPin:
         return &printerSettings.printerErrorPin;
+    case Flip180:
+        return &printerSettings.flip180;
     case PrintText:
     case PrintQr:
         return nullptr;
@@ -555,6 +560,8 @@ static uint16_t clampField(uint8_t field, int value)
         return constrain(value, 0, 2);
     case Decorations:
         return constrain(value, 0, 31);
+    case Flip180:
+        return constrain(value, 0, 1);
     case Feed:
         return constrain(value, 0, 50);
     case Charset:
@@ -646,7 +653,7 @@ static void applyPrinterConfig()
     bool inverse = printerSettings.decorations & 0x02;
     bool strike = printerSettings.decorations & 0x04;
     bool doubleWidth = printerSettings.decorations & 0x08;
-    bool upsideDown = printerSettings.decorations & 0x10;
+    bool upsideDown = (printerSettings.decorations & 0x10) || printerSettings.flip180;
     if (bold)
     {
         printer.boldOn();
@@ -693,6 +700,11 @@ static void applyPrinterConfig()
 void applyPrinterSettings()
 {
     applyPrinterConfig();
+}
+
+bool printerFlipActive()
+{
+    return (printerSettings.decorations & 0x10) || printerSettings.flip180;
 }
 
 static void applyFeed()
@@ -879,7 +891,7 @@ class RawPrintCallbacks : public NimBLECharacteristicCallbacks
         const std::string &v = c->getValue();
         if (!v.empty())
         {
-            Serial.write(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+            printerUart.write(reinterpret_cast<const uint8_t *>(v.data()), v.size());
         }
     }
 };
@@ -971,7 +983,7 @@ void printerControlLoop()
     // Status LED: on while printer TX ring buffer holds bytes (plus a short
     // settle window while the UART FIFO drains at 9600 baud).
     {
-        size_t freeBytes = (size_t)Serial.availableForWrite();
+        size_t freeBytes = (size_t)printerUart.availableForWrite();
         bool busy = printerTxCapacity > 0 && freeBytes < printerTxCapacity;
         if (busy)
         {
