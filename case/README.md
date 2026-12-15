@@ -42,3 +42,19 @@ Print at 100% in millimetres.
 The sheets use the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/). See NOTICES.txt for credits and font licenses.
 
 To regenerate the printable parts, run `uv run --with manifold3d --with trimesh python generat_stl.py`.
+
+## Web model
+
+Run these commands from the project root to update the 3D view after a change to the exploded assembly.
+The exporter stores the assembly positions and the displacement of each group in the GLB file.
+
+```sh
+blender -b case/exploded.blend --python-exit-code 1 -P case/export_web.py
+tools=$(mktemp -d)
+cp case/pack_web.mjs "$tools/"
+npm install --prefix "$tools" @gltf-transform/core@4.2.1 @gltf-transform/extensions@4.2.1 @gltf-transform/functions@4.2.1 meshoptimizer@0.24.0
+node "$tools/pack_web.mjs" Bontastic/web/assets/bt02.glb
+```
+
+On macOS you can use `/Applications/Blender.app/Contents/MacOS/Blender` for the first command.
+The web page draws the paper and the ATOM display at run time.

@@ -36,11 +36,29 @@ Bontastic is a small ESP32-based “mesh-to-thermal” gateway:
 - **Web Configuration**: Configure printer settings (heat, density, font, etc.) via a Web Bluetooth interface.
 - **Error Reporting**: Monitors the printer's paper status. If the printer runs out of paper, it broadcasts an "Alert no paper!" notification to the Meshtastic mesh (specifically on the "bontastic" channel if available).
 
+## 3D printer simulator
+
+Run `python3 -m http.server 8246 --bind 127.0.0.1 --directory Bontastic/web` from the project root.
+Open [Bontastic](http://127.0.0.1:8246/). The page includes the model, fonts and JavaScript libraries.
+
+- Drag to rotate the printer. Use **Explode** to inspect the parts. Use the play button to repeat the assembly.
+- Select the paper for a test print, the housing for settings or the ATOM for mesh configuration.
+- Select **Status** to see printer, paper, mesh and Bluetooth data. In simulator mode, you can change the paper and mesh states.
+- Each print and feed extends the same strip. **Feed → Cut paper** removes the virtual strip. Open **Feed** again to save the last cut as a PNG. Cut the physical paper by hand.
+
+Use **Connect printer** in Chrome or Edge on localhost or HTTPS for a physical device.
+The page reads the device settings on connection. Changes in live mode go directly to the printer.
+The firmware prints and logs pairing PIN changes. The web log hides these values.
+The virtual strip shows jobs from this page. The firmware reports the size of incoming mesh messages without their full text.
+
+The receipt layouts use [Peter’s simulator](https://github.com/peter-neu/bontastic/tree/a8c329bf839000d1d98e70b4efa177e23f6c915e/simulator).
+See [web credits and licenses](Bontastic/web/vendor/NOTICE.txt).
+
 ## What’s in this repo
 
 - **Firmware** (Arduino/ESP32): main sketch and printer/BLE code
 - **Thermal driver**: a lightweight ESC/POS-style driver used by the firmware
-- **Web UI**: a static page that can talk to the device over Web Bluetooth (for printer control / POC)
+- **Web UI**: Three.js printer simulator and Web Bluetooth controls
 
 ## Project layout
 
