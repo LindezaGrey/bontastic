@@ -259,6 +259,12 @@
                             class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
                     </div>
                 </div>
+                <label class="inline-flex items-center gap-2 text-xs text-green-300/80">
+                    <input type="checkbox" :checked="settings.flip180 == 1"
+                        @change="settings.flip180 = $event.target.checked ? 1 : 0; updateSetting('flip180')"
+                        :disabled="!connected" class="w-4 h-4">
+                    printer mounted 180° (rotate all output so it reads from the front)
+                </label>
             </section>
 
             <section
@@ -590,6 +596,49 @@
                 </article>
             </section>
 
+            <section class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-4 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
+                <header class="flex justify-between items-center text-green-300">
+                    <h2 class="text-lg font-mono tracking-wide">CALIBRATION</h2>
+                    <span class="text-xs font-mono text-green-400/70">sweep one param — judge: solid bar, intact hairlines, distinct ramp</span>
+                </header>
+                <div class="grid gap-4 md:grid-cols-4">
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">Parameter</label>
+                        <select v-model.number="calib.paramIdx" @change="selectCalibParam" :disabled="!connected || calib.running"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                            <option v-for="(p, i) in calibParams" :key="p.key" :value="i">{{ p.label }}</option>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">From</label>
+                        <input type="number" v-model.number="calib.from" :disabled="!connected || calib.running"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">To</label>
+                        <input type="number" v-model.number="calib.to" :disabled="!connected || calib.running"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-xs text-green-400/70 uppercase">Step</label>
+                        <input type="number" v-model.number="calib.step" :disabled="!connected || calib.running"
+                            class="w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button @click="runCalibration" :disabled="!connected || calib.running"
+                        class="px-6 py-2 font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition disabled:opacity-50 disabled:cursor-not-allowed">
+                        {{ calib.running ? 'sweeping…' : 'run sweep' }}
+                    </button>
+                    <button @click="calib.abort = true" :disabled="!calib.running"
+                        class="px-4 py-2 text-xs font-mono border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 rounded transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        stop
+                    </button>
+                    <span class="text-xs font-mono text-green-400/70">{{ calib.status }}</span>
+                </div>
+                <p class="text-xs text-green-200/70">Prints a labeled target (fill ramp, solid bar, 1/2-px hairlines) per value via the raw-print tunnel, applies the value, waits for head cooling. Your original value is restored afterwards. Feed paper generously and compare the tear-off strip.</p>
+            </section>
+
             <section class="border border-green-500/20 rounded-xl bg-black/60 p-5 space-y-4">
                 <header class="flex items-center justify-between text-green-300">
                     <h3 class="tracking-[0.3em] text-s font-mono">TELEMETRY LOG</h3>
@@ -607,7 +656,125 @@
         </main>
     </div>
 
+    <!-- Printout simulator (standalone, outside the Vue app mount) -->
+    <style>
+        #simulator .paperwrap {
+            flex: 1;
+            min-width: 0;
+        }
+        #simulator #paper {
+            display: block;
+            margin: 0 auto;
+            box-shadow: 0 0 30px rgba(0, 0, 0, .6);
+            background: #f4f2ec;
+            border-radius: 0 0 6px 6px;
+            transform-origin: top center;
+        }
+        #simulator .upside #paper { transform: rotate(180deg); }
+        #simulator input[type=checkbox] { accent-color: var(--color-primary); }
+    </style>
+    <section id="simulator" class="max-w-4xl mx-auto px-5 pb-10 space-y-6">
+        <header class="flex flex-wrap justify-between items-end">
+            <div>
+                <h2 class="text-lg font-mono tracking-wide text-green-300">PRINTOUT SIMULATOR</h2>
+                <p class="text-xs text-green-400/70 mt-1">384-dot (58&nbsp;mm) thermal paper — buttons run the exact print sequences from the firmware.</p>
+            </div>
+        </header>
+        <div class="flex flex-col md:flex-row gap-6">
+            <div class="w-full md:w-80 shrink-0 space-y-4">
+                <fieldset class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-3 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
+                    <legend class="text-xs font-mono tracking-wide text-green-300 uppercase px-2">Printer settings</legend>
+                    <label class="block text-xs text-green-400/70 uppercase">Font
+                        <select id="font"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                            <option value="0">A — 12×24 dots (32 chars/line)</option>
+                            <option value="1">B — 9×17 dots (42 chars/line)</option>
+                        </select>
+                    </label>
+                    <label class="block text-xs text-green-400/70 uppercase">Size
+                        <select id="size"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                            <option value="0">S</option>
+                            <option value="1">M (double height)</option>
+                            <option value="2">L (double height + width)</option>
+                        </select>
+                    </label>
+                    <label class="block text-xs text-green-400/70 uppercase">Justify
+                        <select id="justify"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                            <option value="0">Left</option>
+                            <option value="1">Center</option>
+                            <option value="2">Right</option>
+                        </select>
+                    </label>
+                    <label class="block text-xs text-green-400/70 uppercase">Line height (dots)
+                        <input type="number" id="lineHeight" value="30" min="16" max="64"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </label>
+                    <div class="flex flex-wrap gap-x-3 gap-y-1 pt-1">
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="compact" checked> compact layout</label>
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="dec1"> bold</label>
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="dec2"> inverse</label>
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="dec4"> strike</label>
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="dec8"> 2×width</label>
+                        <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="dec16"> upside-down</label>
+                    </div>
+                </fieldset>
+                <fieldset class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-2 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
+                    <legend class="text-xs font-mono tracking-wide text-green-300 uppercase px-2">Simulate</legend>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="simStartup()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition">Startup logo</button>
+                        <button onclick="simTimed()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition">Timed QR printout</button>
+                        <button onclick="simMessage()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition">Generic text</button>
+                        <button onclick="simMeshtastic()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition" title="direct message from a Meshtastic node">Meshtastic DM</button>
+                        <button onclick="simMeshCoreChannel()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition" title="public channel message via MeshCore">MeshCore channel</button>
+                        <button onclick="simMeshCoreDirect()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition" title="direct message via MeshCore (pubkey-prefix sender)">MeshCore DM</button>
+                        <button onclick="simPosition()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition">Position (stub)</button>
+                        <button onclick="simInfo()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-400/60 bg-green-500/10 hover:bg-green-500/20 text-green-200 rounded transition">Info line</button>
+                        <button onclick="clearPaper()"
+                            class="px-3 py-1.5 text-xs font-mono border border-green-500/30 bg-black/40 hover:bg-green-500/10 text-green-200 rounded transition">Clear paper</button>
+                    </div>
+                    <hr class="border-green-500/20">
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="printToReal()" id="btnPrint"
+                            class="px-3 py-1.5 text-xs font-mono border border-[--color-secondary-tint-02] hover:bg-[--color-secondary-tint-02] text-[--color-secondary] rounded transition disabled:opacity-40 disabled:cursor-not-allowed" disabled>Print paper (real)</button>
+                    </div>
+                    <label class="inline-flex items-center gap-1.5 text-xs text-green-300/80"><input type="checkbox" id="autoClear" checked> clear after print</label>
+                    <div class="text-xs text-green-400/70" id="bleStatus">raw-print tunnel: not connected — establish the link at the top</div>
+                </fieldset>
+                <fieldset class="border border-green-500/20 rounded-xl bg-black/40 p-5 space-y-3 shadow-[0_0_30px_rgba(117,181,75,0.08)]">
+                    <legend class="text-xs font-mono tracking-wide text-green-300 uppercase px-2">Sample message</legend>
+                    <label class="block text-xs text-green-400/70 uppercase">Sender
+                        <input type="text" id="sender" value="Peter"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </label>
+                    <label class="block text-xs text-green-400/70 uppercase">Body
+                        <textarea id="body" rows="4"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">Hello from the mesh! This is a test message to check how the thermal printer wraps longer texts across lines.</textarea>
+                    </label>
+                    <label class="block text-xs text-green-400/70 uppercase">Timestamp
+                        <input type="text" id="timestamp" value="2026-03-08 14:32:07"
+                            class="mt-1 w-full bg-black/60 border border-green-500/40 rounded px-3 py-2 text-green-100 text-sm focus:outline-none focus:border-green-400">
+                    </label>
+                </fieldset>
+            </div>
+            <div class="paperwrap ghost-grid border border-green-500/20 rounded-xl bg-black/60 p-6" id="paperwrap">
+                <canvas id="paper" width="384" height="400"></canvas>
+            </div>
+        </div>
+    </section>
+
     <script src="bitmapUpload.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="simulator.js"></script>
 
     <script>
         const SERVICE_UUID = '5a1a0001-8f19-4a86-9a9e-7b4f7f9b0002';
@@ -637,6 +804,8 @@
             printerTxPin: '5a1a001c-8f19-4a86-9a9e-7b4f7f9b0002',
             printQr: '5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002',
             printerErrorPin: '5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002',
+            flip180: '5a1a0025-8f19-4a86-9a9e-7b4f7f9b0002',
+            rawPrint: '5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002',
             meshConnected: '5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002',
             meshStatus: '5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002',
             meshConnect: '5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002',
@@ -687,11 +856,19 @@
                         mcPin: '',
                         contestMin: 0,
                         contestQR: '',
-                        printerRxPin: 1,
-                        printerTxPin: 2,
-                        printerErrorPin: 22
+                        printerRxPin: 16,
+                        printerTxPin: 17,
+                        printerErrorPin: 22,
+                        flip180: 1
                     },
                     printText: '',
+                    calibParams: [
+                        { key: 'density', label: 'density', from: 4, to: 19, step: 3, max: 31 },
+                        { key: 'heatTime', label: 'heat time (µs)', from: 80, to: 160, step: 20, max: 255 },
+                        { key: 'heatDots', label: 'heat dots', from: 7, to: 15, step: 2, max: 15 },
+                        { key: 'heatInterval', label: 'heat interval (µs)', from: 20, to: 80, step: 20, max: 255 }
+                    ],
+                    calib: { paramIdx: 0, from: 4, to: 19, step: 3, running: false, abort: false, status: '' },
                     bitmapFile: null,
                     bitmapEffects: ['dither'],
                     bitmapBusy: false,
@@ -832,6 +1009,10 @@
                         this.service = await this.server.getPrimaryService(SERVICE_UUID);
                         await this.prepareCharacteristics();
                         this.connected = true;
+                        // Bridge for the printout simulator: it reuses this GATT
+                        // service (raw-print tunnel) instead of opening its own
+                        // Web Bluetooth device request.
+                        window.bontasticLink = this.service;
                         this.setStatus('ready');
                     } catch (err) {
                         console.error(err);
@@ -850,7 +1031,7 @@
                     for (const [key, uuid] of entries) {
                         const characteristic = await this.service.getCharacteristic(uuid);
                         this.characteristics[key] = characteristic;
-                        if (key === 'printText' || key === 'printQr' || key === 'bitmap' || key === 'meshConnect' || key === 'printerFlush') {
+                        if (key === 'printText' || key === 'printQr' || key === 'bitmap' || key === 'meshConnect' || key === 'printerFlush' || key === 'rawPrint') {
                             continue;
                         }
                         if (key !== 'log') {
@@ -998,6 +1179,85 @@
                         this.setStatus('write error');
                     }
                 },
+                selectCalibParam() {
+                    const p = this.calibParams[this.calib.paramIdx];
+                    this.calib.from = p.from;
+                    this.calib.to = p.to;
+                    this.calib.step = p.step;
+                },
+                async calibRaw(data) {
+                    const characteristic = this.characteristics['rawPrint'];
+                    const chunk = 480;
+                    for (let off = 0; off < data.length; off += chunk) {
+                        await characteristic.writeValue(data.slice(off, Math.min(off + chunk, data.length)));
+                        await new Promise(r => setTimeout(r, 30)); // let the 9600-baud UART drain
+                    }
+                },
+                calibTarget() {
+                    // test sheet: 12-band fill ramp, solid bar, 1/2-px hairlines
+                    const W = 384, H = 96;
+                    const img = new Uint8Array(W * H);
+                    const px = (x, y) => { img[y * W + x] = 1; };
+                    const bandW = W / 12;
+                    for (let b = 0; b < 12; b++)
+                        for (let x = Math.round(b * bandW); x < Math.round((b + 1) * bandW); x++)
+                            for (let y = 0; y < 32; y++)
+                                if ((x % 12) < b + 1) px(x, y);
+                    for (let y = 36; y < 48; y++) for (let x = 0; x < W; x++) px(x, y);
+                    for (let x = 0; x < W; x++) { px(x, 52); px(x, 55); px(x, 56); }
+                    for (let y = 60; y < 96; y++) {
+                        px(96, y); px(192, y); px(288, y);
+                        px(120, y); px(121, y); px(216, y); px(217, y);
+                    }
+                    // pack to 1bpp rows
+                    const wb = W / 8, out = new Uint8Array(wb * H);
+                    for (let y = 0; y < H; y++)
+                        for (let x = 0; x < W; x++)
+                            if (img[y * W + x]) out[y * wb + (x >> 3)] |= 0x80 >> (x & 7);
+                    return { out, wb, H };
+                },
+                async runCalibration() {
+                    if (!this.connected || this.calib.running) return;
+                    const p = this.calibParams[this.calib.paramIdx];
+                    const char = this.characteristics[p.key];
+                    if (!char) return;
+                    this.calib.running = true;
+                    this.calib.abort = false;
+                    try {
+                        const saved = parseInt(decoder.decode(await char.readValue()), 10) || 0;
+                        const { out, wb, H } = this.calibTarget();
+                        for (let v = this.calib.from; v <= this.calib.to; v += this.calib.step) {
+                            if (this.calib.abort) break;
+                            this.calib.status = `${p.key} = ${v}`;
+                            // label BEFORE applying, so it prints with the previous (readable) setting
+                            await this.calibRaw(encoder.encode('==========\n'));
+                            await this.calibRaw(encoder.encode(`${p.key} = ${v}\n==========\n\n`));
+                            await char.writeValue(encoder.encode(String(Math.min(v, p.max))));
+                            await new Promise(r => setTimeout(r, 300));
+                            // raster in self-syncing slices
+                            for (let y0 = 0; y0 < H; y0 += 48) {
+                                const rows = Math.min(48, H - y0);
+                                const slice = new Uint8Array(8 + rows * wb);
+                                slice.set([0x1D, 0x76, 0x30, 0x00, wb, 0, rows & 0xFF, rows >> 8], 0);
+                                slice.set(out.subarray(y0 * wb, (y0 + rows) * wb), 8);
+                                await this.calibRaw(slice);
+                            }
+                            await this.calibRaw(encoder.encode('\n\n\n'));
+                            await new Promise(r => setTimeout(r, 2500)); // head cooling
+                        }
+                        if (!this.calib.abort) {
+                            this.calib.status = 'restoring original value…';
+                            await char.writeValue(encoder.encode(String(saved)));
+                        }
+                        this.calib.status = this.calib.abort ? 'sweep stopped' : 'sweep done — original value restored';
+                        this.pushLog(`calibration :: ${p.key} sweep ${this.calib.abort ? 'aborted' : 'done'}`);
+                    } catch (err) {
+                        console.error(err);
+                        this.calib.status = 'calibration failed: ' + err.message;
+                    } finally {
+                        this.calib.running = false;
+                    }
+                },
                 async sendFeed() {
                     if (!this.connected || !this.settings.feed) {
                         return;
@@ -1129,6 +1389,7 @@
                     this.server = null;
                     this.service = null;
                     this.device = null;
+                    window.bontasticLink = null;
                     this.setStatus(label || 'link closed');
                 }
             },
