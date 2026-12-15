@@ -24,6 +24,11 @@ Bontastic is a small ESP32-based “mesh-to-thermal” gateway:
 - Receives messages
 - Prints them on a thermal printer for an always-on physical log
 
+<p align="center">
+	<img src="case/exploded.png" alt="Bontastic" width="720" />
+</p>
+
+
 ## Features
 
 - **Meshtastic Integration**: Connects to a Meshtastic node via BLE to receive and print messages.
