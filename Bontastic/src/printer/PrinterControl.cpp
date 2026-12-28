@@ -10,6 +10,8 @@
 #include "Bontastic_Thermal.h"
 #include "MeshtasticBLELogger.h"
 
+#include "../mesh/MeshClient.h"
+
 extern const char *localDeviceName;
 extern Bontastic_Thermal printer;
 
@@ -32,9 +34,15 @@ static const char *fieldUuids[] = {
     "5a1a0010-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0011-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0012-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a001f-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0020-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0013-8f19-4a86-9a9e-7b4f7f9b0002",
     "5a1a0014-8f19-4a86-9a9e-7b4f7f9b0002",
-    "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002"};
+    "5a1a001b-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a001c-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a001d-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0019-8f19-4a86-9a9e-7b4f7f9b0002",
+    "5a1a0025-8f19-4a86-9a9e-7b4f7f9b0002"};
 
 enum SettingField : uint8_t
 {
@@ -54,36 +62,160 @@ enum SettingField : uint8_t
     PrintText,
     MeshName,
     MeshPin,
+    MeshProto,
+    MeshCoreName,
+    MeshCorePin,
+    ContestMin,
+    ContestTxt,
     PrinterRxPin,
     PrinterTxPin,
     PrintQr,
     PrinterErrorPin,
+    Flip180,
     FieldCount
 };
 
 static const uint16_t printerAppearance = 0x03C0;
 
 static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *deviceCommandUuid = "5a1a0026-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshStatusUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshConnectUuid = "5a1a0022-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *meshScanUuid = "5a1a0023-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *printerFlushUuid = "5a1a0024-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
-static const char *deviceCommandUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *rawPrintUuid = "5a1a001a-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *uartProbeUuid = "5a1a001e-8f19-4a86-9a9e-7b4f7f9b0002";
 
 static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
 static NimBLECharacteristic *meshLinkCharacteristic;
+static NimBLECharacteristic *deviceCommandCharacteristic;
+static NimBLECharacteristic *meshStatusCharacteristic;
+static NimBLECharacteristic *meshConnectCharacteristic;
+static NimBLECharacteristic *meshScanCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
-static NimBLECharacteristic *deviceCommandCharacteristic;
+static NimBLECharacteristic *rawPrintCharacteristic;
+static NimBLECharacteristic *uartProbeCharacteristic;
+static NimBLECharacteristic *printerFlushCharacteristic;
+
+static std::vector<uint8_t> uartProbeReply;
+static void uartProbe(const uint8_t *data, size_t len)
+{
+    uartProbeReply.clear();
+    if (len < 3)
+    {
+        return;
+    }
+    int rx = data[0];
+    int tx = data[1];
+    if (rx == tx || !GPIO_IS_VALID_GPIO(rx) || !GPIO_IS_VALID_OUTPUT_GPIO(tx))
+        return;
+    PrintJob job;
+    size_t n = data[2];
+    if (n > len - 3)
+    {
+        n = len - 3;
+    }
+    printerUart.end();
+    printerUart.begin(9600, SERIAL_8N1, rx, tx);
+    printerUart.write(&data[3], n);
+    printerUart.flush();
+    unsigned long t0 = millis();
+    while (millis() - t0 < 500)
+    {
+        while (printerUart.available() > 0 && uartProbeReply.size() < 512)
+        {
+            uartProbeReply.push_back((uint8_t)printerUart.read());
+        }
+        delay(5);
+    }
+    printerSetup();
+}
+
+class UartProbeCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        const std::string &v = c->getValue();
+        uartProbe(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+    }
+
+    void onRead(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        if (!uartProbeReply.empty())
+        {
+            c->setValue(uartProbeReply.data(), uartProbeReply.size());
+        }
+        else
+        {
+            c->setValue((uint8_t *)nullptr, 0);
+        }
+    }
+};
+
+static UartProbeCallbacks uartProbeCallbacks;
+
+class PrinterFlushCallbacks : public NimBLECharacteristicCallbacks
+{
+    void onWrite(NimBLECharacteristic *, NimBLEConnInfo &) override
+    {
+        PrintJob job;
+        bleLog("Printer flush requested");
+        static uint8_t nuls[256] = {0};
+        for (int i = 0; i < 8; ++i)
+        {
+            printerUart.write(nuls, sizeof(nuls));
+        }
+        printerUart.flush();
+        for (int i = 0; i < 4; ++i)
+        {
+            printerUart.write(0x1B);
+            printerUart.write(0x40);
+        }
+        printerUart.flush();
+        applyPrinterSettings();
+        bleLog("Printer flushed");
+    }
+};
+
+static PrinterFlushCallbacks printerFlushCallbacks;
 static bool lastMeshLink;
-static std::atomic<bool> reconnectRequested{false};
+enum class MeshAction { Idle, Reconnect, Disconnect, Scan };
+static std::atomic<MeshAction> pendingMesh{MeshAction::Idle};
+
+#ifdef BUILTIN_LED
+static const int printerStatusLedPin = BUILTIN_LED;
+#else
+static const int printerStatusLedPin = 2;
+#endif
+
+static unsigned long ledSettleStart = 0;
+static bool lastLedState = false;
+
 static bool lastPrinterErrorState = false;
-static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 1, 2, 22};
+#if defined(ARDUINO_M5STACK_ATOMS3)
+static constexpr uint8_t defaultRx = 1, defaultTx = 2;
+#else
+static constexpr uint8_t defaultRx = 16, defaultTx = 17;
+#endif
+static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 0, "", "123456", 15, "https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE", defaultRx, defaultTx, 22, 1};
 static PrinterSettings printerSettings = defaultSettings;
+static bool ledAvailable()
+{
+    return printerStatusLedPin != printerSettings.printerTxPin &&
+           printerStatusLedPin != printerSettings.printerRxPin &&
+           printerStatusLedPin != printerSettings.printerErrorPin;
+}
+
 static Preferences printerPrefs;
 static bool prefsReady;
 
+static_assert(sizeof(fieldUuids) / sizeof(*fieldUuids) == FieldCount);
 static uint16_t bitmapHeight;
 static uint32_t bitmapExpected;
 static uint32_t bitmapReceived;
@@ -152,8 +284,9 @@ static void handleBitmapChunk(const uint8_t *data, size_t len)
 
     if (bitmapReceived == bitmapExpected)
     {
+        PrintJob job;
         bleLog("BMP print");
-        bool upsideDown = (printerSettings.decorations & 0x10) != 0;
+        bool upsideDown = printerFlipActive();
         gsV0WithUpsideDown(bitmapWidth / 8, bitmapHeight,
                            reinterpret_cast<const uint8_t *>(bitmapBuffer.data()), bitmapBuffer.size(), upsideDown);
         printer.feed(2);
@@ -165,14 +298,13 @@ static void handleBitmapChunk(const uint8_t *data, size_t len)
     }
 }
 
-static void syncMeshLink(bool linked, bool notify)
+static void syncMeshLink(bool notify)
 {
     if (!meshLinkCharacteristic)
     {
         return;
     }
-    lastMeshLink = linked;
-    meshLinkCharacteristic->setValue(linked ? "1" : "0");
+    meshLinkCharacteristic->setValue(meshIsConnected() ? "1" : "0");
     if (notify)
     {
         meshLinkCharacteristic->notify();
@@ -215,6 +347,16 @@ static const char *fieldLabel(uint8_t field)
         return "MESH_NAME";
     case MeshPin:
         return "MESH_PIN";
+    case MeshProto:
+        return "MESH_PROTO";
+    case MeshCoreName:
+        return "MC_NAME";
+    case MeshCorePin:
+        return "MC_PIN";
+    case ContestMin:
+        return "CONTEST_MIN";
+    case ContestTxt:
+        return "CONTEST_TXT";
     case PrinterRxPin:
         return "PRINTER_RX";
     case PrinterTxPin:
@@ -245,12 +387,44 @@ static const char *fieldKeys[] = {
     nullptr,
     "meshName",
     "meshPin",
+    "meshProtocol",
+    "mcName",
+    "mcPin",
+    "contestMin",
+    "contestQR",
     "printerRxPin",
     "printerTxPin",
     nullptr,
-    "printerErrPin"};
+    "printerErrPin",
+    "flip180"};
 
+static_assert(sizeof(fieldKeys) / sizeof(*fieldKeys) == FieldCount);
 static void *fieldSlot(uint8_t field);
+
+static bool fieldIsString(uint8_t field)
+{
+    return field == MeshName || field == MeshPin || field == ContestTxt ||
+           field == MeshCoreName || field == MeshCorePin;
+}
+
+static size_t fieldMaxLen(uint8_t field)
+{
+    switch (field)
+    {
+    case MeshName:
+        return sizeof(printerSettings.meshName);
+    case MeshPin:
+        return sizeof(printerSettings.meshPin);
+    case ContestTxt:
+        return sizeof(printerSettings.contestTxt);
+    case MeshCoreName:
+        return sizeof(printerSettings.mcName);
+    case MeshCorePin:
+        return sizeof(printerSettings.mcPin);
+    default:
+        return 0;
+    }
+}
 
 static void ensurePrefs()
 {
@@ -280,10 +454,10 @@ static void loadSettings()
         {
             continue;
         }
-        if (i == MeshName || i == MeshPin)
+        if (fieldIsString(i))
         {
-            String val = printerPrefs.getString(key, i == MeshName ? defaultSettings.meshName : defaultSettings.meshPin);
-            strlcpy((char *)slot, val.c_str(), i == MeshName ? sizeof(printerSettings.meshName) : sizeof(printerSettings.meshPin));
+            String val = printerPrefs.getString(key, (const char *)slot);
+            strlcpy((char *)slot, val.c_str(), fieldMaxLen(i));
         }
         else
         {
@@ -309,7 +483,7 @@ static void persistField(uint8_t field)
     {
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         printerPrefs.putString(key, (char *)slot);
     }
@@ -353,12 +527,24 @@ static void *fieldSlot(uint8_t field)
         return printerSettings.meshName;
     case MeshPin:
         return printerSettings.meshPin;
+    case MeshProto:
+        return &printerSettings.meshProtocol;
+    case MeshCoreName:
+        return printerSettings.mcName;
+    case MeshCorePin:
+        return printerSettings.mcPin;
+    case ContestMin:
+        return &printerSettings.contestMin;
+    case ContestTxt:
+        return printerSettings.contestTxt;
     case PrinterRxPin:
         return &printerSettings.printerRxPin;
     case PrinterTxPin:
         return &printerSettings.printerTxPin;
     case PrinterErrorPin:
         return &printerSettings.printerErrorPin;
+    case Flip180:
+        return &printerSettings.flip180;
     case PrintText:
     case PrintQr:
         return nullptr;
@@ -391,12 +577,18 @@ static uint16_t clampField(uint8_t field, int value)
         return constrain(value, 0, 2);
     case Decorations:
         return constrain(value, 0, 31);
+    case Flip180:
+        return constrain(value, 0, 1);
     case Feed:
         return constrain(value, 0, 50);
     case Charset:
         return constrain(value, 0, 15);
     case CodePage:
         return constrain(value, 0, 47);
+    case MeshProto:
+        return constrain(value, 0, 2);
+    case ContestMin:
+        return constrain(value, 0, 255);
     case PrinterRxPin:
     case PrinterTxPin:
     case PrinterErrorPin:
@@ -426,7 +618,7 @@ static void syncField(uint8_t field, bool notify)
         return;
     }
     void *slot = fieldSlot(field);
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         c->setValue(std::string((char *)slot));
     }
@@ -451,7 +643,7 @@ static void logField(uint8_t field, uint16_t value)
     {
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         printInfo(label, (char *)fieldSlot(field));
     }
@@ -465,6 +657,7 @@ static void logField(uint8_t field, uint16_t value)
 
 static void applyPrinterConfig()
 {
+    PrintJob job;
     printer.setHeatConfig(printerSettings.heatDots, printerSettings.heatTime, printerSettings.heatInterval);
     printer.setPrintDensity(printerSettings.density, printerSettings.breakTime);
     printer.setLineHeight(printerSettings.lineHeight);
@@ -477,7 +670,7 @@ static void applyPrinterConfig()
     bool inverse = printerSettings.decorations & 0x02;
     bool strike = printerSettings.decorations & 0x04;
     bool doubleWidth = printerSettings.decorations & 0x08;
-    bool upsideDown = printerSettings.decorations & 0x10;
+    bool upsideDown = printerFlipActive();
     if (bold)
     {
         printer.boldOn();
@@ -526,6 +719,11 @@ void applyPrinterSettings()
     applyPrinterConfig();
 }
 
+bool printerFlipActive()
+{
+    return (printerSettings.decorations & 0x10) || printerSettings.flip180;
+}
+
 static void applyFeed()
 {
     uint8_t rows = printerSettings.feedRows;
@@ -533,6 +731,7 @@ static void applyFeed()
     {
         return;
     }
+    PrintJob job;
     printer.feed(rows);
     printerSettings.feedRows = 0;
     syncField(Feed, true);
@@ -540,12 +739,13 @@ static void applyFeed()
 
 static void handleWrite(uint8_t field, const std::string &payload)
 {
-    if (payload.empty())
+    if (payload.empty() && field != MeshCoreName && field != ContestTxt)
     {
         return;
     }
     if (field == PrintText)
     {
+        PrintJob job;
         std::string processed = processTextForPrinter(payload);
         printStyledText(processed);
         printer.feed(2);
@@ -553,6 +753,7 @@ static void handleWrite(uint8_t field, const std::string &payload)
     }
     if (field == PrintQr)
     {
+        PrintJob job;
         printer.qrSelectModel(2);
         printer.qrSetModuleSize(4);
         printer.qrSetErrorCorrection(48);
@@ -561,11 +762,10 @@ static void handleWrite(uint8_t field, const std::string &payload)
         printer.feed(2);
         return;
     }
-    if (field == MeshName || field == MeshPin)
+    if (fieldIsString(field))
     {
         char *slot = (char *)fieldSlot(field);
-        size_t maxLen = (field == MeshName) ? sizeof(printerSettings.meshName) : sizeof(printerSettings.meshPin);
-        strlcpy(slot, payload.c_str(), maxLen);
+        strlcpy(slot, payload.c_str(), fieldMaxLen(field));
         syncField(field, true);
         persistField(field);
         logField(field, 0);
@@ -593,6 +793,13 @@ static void handleWrite(uint8_t field, const std::string &payload)
     }
     *slot = static_cast<uint8_t>(clamped);
     syncField(field, true);
+    if (field == MeshProto)
+    {
+        persistField(field);
+        pendingMesh = MeshAction::Reconnect;
+        logField(field, clamped);
+        return;
+    }
     if (field == PrinterRxPin || field == PrinterTxPin)
     {
         updatePrinterPins(printerSettings.printerRxPin, printerSettings.printerTxPin);
@@ -644,6 +851,26 @@ class PrinterServerCallbacks : public NimBLEServerCallbacks
 
 static PrinterServerCallbacks serverCallbacks;
 
+class DeviceCommandCallbacks : public NimBLECharacteristicCallbacks
+{
+    Ticker rebootTimer;
+
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        std::string command = c->getValue();
+        if (command == "reboot" && c == deviceCommandCharacteristic)
+            rebootTimer.once_ms(250, [] { ESP.restart(); });
+        else if (command == "reconnect" || command == "connect")
+            pendingMesh = MeshAction::Reconnect;
+        else if (command == "disconnect")
+            pendingMesh = MeshAction::Disconnect;
+        else if (command == "scan")
+            pendingMesh = MeshAction::Scan;
+    }
+};
+
+static DeviceCommandCallbacks deviceCommandCallbacks;
+
 class BitmapCallbacks : public NimBLECharacteristicCallbacks
 {
     void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
@@ -659,21 +886,20 @@ class BitmapCallbacks : public NimBLECharacteristicCallbacks
 
 static BitmapCallbacks bitmapCallbacks;
 
-class DeviceCommandCallbacks : public NimBLECharacteristicCallbacks
+class RawPrintCallbacks : public NimBLECharacteristicCallbacks
 {
-    Ticker rebootTimer;
-
     void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
     {
-        std::string command = c->getValue();
-        if (command == "reconnect")
-            reconnectRequested = true;
-        else if (command == "reboot")
-            rebootTimer.once_ms(250, [] { ESP.restart(); });
+        const std::string &v = c->getValue();
+        if (!v.empty())
+        {
+            PrintJob job;
+            printerUart.write(reinterpret_cast<const uint8_t *>(v.data()), v.size());
+        }
     }
 };
 
-static DeviceCommandCallbacks deviceCommandCallbacks;
+static RawPrintCallbacks rawPrintCallbacks;
 
 void setupPrinterControl()
 {
@@ -700,7 +926,18 @@ void setupPrinterControl()
     }
 
     meshLinkCharacteristic = service->createCharacteristic(meshLinkUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-    syncMeshLink(false, false);
+    lastMeshLink = meshIsConnected();
+    syncMeshLink(false);
+
+    meshStatusCharacteristic = service->createCharacteristic(meshStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+    deviceCommandCharacteristic = service->createCharacteristic(deviceCommandUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
+    deviceCommandCharacteristic->setCallbacks(&deviceCommandCallbacks);
+
+    meshConnectCharacteristic = service->createCharacteristic(meshConnectUuid, NIMBLE_PROPERTY::WRITE);
+    meshConnectCharacteristic->setCallbacks(&deviceCommandCallbacks);
+
+    meshScanCharacteristic = service->createCharacteristic(meshScanUuid, NIMBLE_PROPERTY::READ);
+    meshAttach(meshStatusCharacteristic, meshScanCharacteristic);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     bitmapCharacteristic->setCallbacks(&bitmapCallbacks);
@@ -708,16 +945,26 @@ void setupPrinterControl()
     logCharacteristic = service->createCharacteristic(logUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     bleLogAttachCharacteristic(logCharacteristic);
 
+    rawPrintCharacteristic = service->createCharacteristic(rawPrintUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    rawPrintCharacteristic->setCallbacks(&rawPrintCallbacks);
+
+    uartProbeCharacteristic = service->createCharacteristic(uartProbeUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    uartProbeCharacteristic->setCallbacks(&uartProbeCallbacks);
+
+    printerFlushCharacteristic = service->createCharacteristic(printerFlushUuid, NIMBLE_PROPERTY::WRITE);
+    printerFlushCharacteristic->setCallbacks(&printerFlushCallbacks);
+
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
-
-    deviceCommandCharacteristic = service->createCharacteristic(deviceCommandUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
-    deviceCommandCharacteristic->setCallbacks(&deviceCommandCallbacks);
 
     service->start();
     loadSettings();
     pinMode(printerSettings.printerErrorPin, INPUT);
-    applyPrinterConfig();
+    if (ledAvailable())
+    {
+        pinMode(printerStatusLedPin, OUTPUT);
+        digitalWrite(printerStatusLedPin, LOW);
+    }
     for (uint8_t i = 0; i < FieldCount; ++i)
     {
         syncField(i, false);
@@ -739,17 +986,47 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
-    if (reconnectRequested)
+    if (ledAvailable())
     {
-        syncMeshLink(false, true);
-        connectMesh(false);
-        reconnectRequested = false;
-        deviceCommandCharacteristic->notify(std::string(meshConnected() ? "connected" : "failed"));
+        size_t freeBytes = (size_t)printerUart.availableForWrite();
+        bool busy = freeBytes < printerTxCapacity;
+        if (busy)
+        {
+            ledSettleStart = millis();
+        }
+        bool ledOn = busy || (lastLedState && millis() - ledSettleStart < 200);
+        if (ledOn != lastLedState)
+        {
+            lastLedState = ledOn;
+            digitalWrite(printerStatusLedPin, ledOn ? HIGH : LOW);
+        }
     }
-    bool linked = meshConnected();
+
+    auto action = pendingMesh.exchange(MeshAction::Idle);
+    if (action == MeshAction::Scan)
+    {
+        scanMesh();
+        deviceCommandCharacteristic->notify(std::string("scanned"));
+    }
+    else if (action == MeshAction::Disconnect)
+    {
+        disconnectMesh();
+        deviceCommandCharacteristic->notify(std::string("disconnected"));
+    }
+    else if (action == MeshAction::Reconnect)
+    {
+        lastMeshLink = false;
+        meshLinkCharacteristic->setValue("0");
+        meshLinkCharacteristic->notify();
+        connectMesh(false);
+        deviceCommandCharacteristic->notify(std::string(meshIsConnected() ? "connected" : "failed"));
+    }
+
+    bool linked = meshIsConnected();
     if (linked != lastMeshLink)
     {
-        syncMeshLink(linked, true);
+        lastMeshLink = linked;
+        syncMeshLink(true);
     }
 
     bool currentErrorState = (digitalRead(printerSettings.printerErrorPin) == HIGH);
@@ -761,7 +1038,7 @@ void printerControlLoop()
         if (currentErrorState)
         {
             bleLog("Printer Error: No Paper");
-            sendMeshtasticNotification("Alert no paper!");
+            sendMeshNotification("Alert no paper!");
         }
         else
         {
@@ -773,4 +1050,9 @@ void printerControlLoop()
 const PrinterSettings &getPrinterSettings()
 {
     return printerSettings;
+}
+
+bool printerErrorActive()
+{
+    return lastPrinterErrorState;
 }

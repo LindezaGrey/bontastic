@@ -19,16 +19,20 @@ struct PrinterSettings
     uint8_t codePage;
     char meshName[32];
     char meshPin[16];
+    uint8_t meshProtocol;
+    char mcName[32];
+    char mcPin[16];
+    uint8_t contestMin;
+    char contestTxt[200];
     uint8_t printerRxPin;
     uint8_t printerTxPin;
     uint8_t printerErrorPin;
+    uint8_t flip180;
 };
-
-void connectMesh(bool startup);
-bool meshConnected();
-void sendMeshtasticNotification(const char *message);
 
 void setupPrinterControl();
 void printerControlLoop();
+bool printerErrorActive();
 const PrinterSettings &getPrinterSettings();
 void applyPrinterSettings();
+bool printerFlipActive();

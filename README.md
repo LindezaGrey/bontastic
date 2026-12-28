@@ -4,7 +4,7 @@
 
 <h1 align="center">Bontastic</h1>
 
-<p align="center">From mesh to paper — Meshtastic with Proof of Print (PoP).</p>
+<p align="center">From mesh to paper — Meshtastic and MeshCore with Proof of Print (PoP).</p>
 
 ## Why
 
@@ -20,7 +20,7 @@ In emergency situations it can help to provide real time feedback about what is 
 
 Bontastic is a small ESP32-based “mesh-to-thermal” gateway:
 
-- Connects to the Meshtastic network
+- Connects to a Meshtastic or MeshCore node over Bluetooth LE
 - Receives messages
 - Prints them on a thermal printer for an always-on physical log
 
@@ -31,10 +31,10 @@ Bontastic is a small ESP32-based “mesh-to-thermal” gateway:
 
 ## Features
 
-- **Meshtastic Integration**: Connects to a Meshtastic node via BLE to receive and print messages.
-- **Thermal Printing**: Prints received text messages.
-- **Web Configuration**: Configure printer settings (heat, density, font, etc.) via a Web Bluetooth interface.
-- **Error Reporting**: Monitors the printer's paper status. If the printer runs out of paper, it broadcasts an "Alert no paper!" notification to the Meshtastic mesh (specifically on the "bontastic" channel if available).
+- **Mesh links** use separate saved device names and PINs for Meshtastic and MeshCore. The MeshCore client uses the [companion protocol](https://github.com/meshcore-dev/MeshCore/blob/main/docs/companion_protocol.md) and remembers the last 32 message fingerprints across radio reconnects.
+- **Compact receipts** show the sender, time and channel or direct-message label on one line.
+- **Web Bluetooth controls** configure heat, density, text, mounting direction, GPIO pins and timed QR printouts.
+- **Paper monitoring** pauses timed QR jobs and sends “Alert no paper!” over the active link. The printer prefers the bontastic channel and falls back to channel 0.
 
 ## 3D printer simulator
 
@@ -48,14 +48,29 @@ Open [Bontastic](http://127.0.0.1:8246/). The page includes the model, fonts and
 
 Use **Connect printer** in Chrome or Edge on localhost or HTTPS for a physical device.
 The page reads the device settings on connection. Changes in live mode go directly to the printer.
-With updated firmware, **Settings → Mesh → Reconnect mesh** retries Meshtastic using the saved device name and PIN while keeping the browser connected.
-The printer scans up to three times for five seconds each. **Status → Activity** shows the scan results. If you see **Target not found**, check the Bluetooth name and make sure the radio is advertising.
-Use **Status → Reboot ESP32** to restart the controller. After confirming, wait for it to restart and select **Connect printer** again.
-Both commands use the existing open Bluetooth service. Any connected client can send them.
-The firmware prints and logs pairing PIN changes. The web log hides these values.
-The virtual strip shows jobs from this page. The firmware reports the size of incoming mesh messages without their full text.
+Controls depend on the firmware. After upgrading, reload the page and reconnect the printer. Older Meshtastic-only firmware still supports its original settings.
 
-The receipt layouts use [Peter’s simulator](https://github.com/peter-neu/bontastic/tree/a8c329bf839000d1d98e70b4efa177e23f6c915e/simulator).
+### Mesh and printer controls
+
+- **Settings → Mesh** lets you scan for nearby radios, enter the device name and pairing PIN, and switch protocols without rebooting. Enter MeshCore credentials before selecting the protocol. A blank MeshCore name selects the first Nordic UART advertisement, which may belong to another device. Use a specific name in busy locations.
+- **Reconnect mesh** scans up to three times for five seconds each without dropping the browser link. Check **Status → Activity** for scan counts and pairing errors. Lost links retry automatically after 15, 30 and then 60 seconds. **Disconnect mesh** pauses retries. **No mesh link** also disables the link on subsequent boots.
+- **Timed QR** uses a saved interval in minutes and up to 199 bytes of content. Set the interval to zero to disable it. The first timed sheet is due after one interval.
+- **Settings → Pins** controls the 180° mount rotation and tests the configured UART pins. Mount rotation defaults to on. The existing upside-down text option also enables rotation.
+- **Settings → Heat → Calibration sweep** prints labeled density or heating samples and restores the original value after completion or cancellation. Keep Bluetooth connected until restoration finishes. If the link drops, check the last setting before printing again.
+- **Feed → Print virtual receipt** sends the current strip as raster data. The strip shows jobs from this page. Incoming radio messages go to the printer and serial console.
+- **Status** lets you flush the printer buffer or reboot the ESP32. Confirm the reboot and select **Connect printer** again when the device restarts.
+
+The Bluetooth service is open. Connected clients can read settings, print raw data, probe UART pins and reboot the device. Pairing PIN changes print on paper and appear in BLE logs. The web log masks the values.
+
+### Bluetooth tools
+
+Install `bleak` in a Python environment and disconnect the browser before running the standalone tools. Review the pin pairs in the probe script against your board wiring first.
+
+- `python3 tools/raw_test.py` prints a small ESC/POS test.
+- `python3 tools/uart_probe.py` tests candidate RX/TX pairs and reports printer replies.
+- `python3 tools/print_calibration.py density` runs one sweep. Omit the parameter to test all four settings.
+
+The mesh clients, print layouts, tools and 40C3 artwork incorporate Peter’s [PR #5](https://github.com/LindezaGrey/bontastic/pull/5) and [PR #6](https://github.com/LindezaGrey/bontastic/pull/6).
 See [web credits and licenses](Bontastic/web/vendor/NOTICE.txt).
 
 ## What’s in this repo
@@ -67,6 +82,7 @@ See [web credits and licenses](Bontastic/web/vendor/NOTICE.txt).
 ## Project layout
 
 - Firmware entry point: [Bontastic/Bontastic.ino](Bontastic/Bontastic.ino)
+- Mesh clients: [Bontastic/src/mesh/](Bontastic/src/mesh/)
 - Printer code: [Bontastic/src/printer/](Bontastic/src/printer/)
 - Web UI: [Bontastic/web/index.html](Bontastic/web/index.html)
 
@@ -79,7 +95,7 @@ See [web credits and licenses](Bontastic/web/vendor/NOTICE.txt).
 
 1. Install the ESP32 board support for Arduino.
 2. Install NimBLE-Arduino.
-3. Open [Bontastic/Bontastic.ino](Bontastic/Bontastic.ino) and select your ESP32 board and port. On the AtomS3, disable **USB CDC On Boot** so the printer can use the hardware UART.
+3. Open [Bontastic/Bontastic.ino](Bontastic/Bontastic.ino) and select your ESP32 board and port. The printer uses UART2 at 9600 baud. The default RX/TX pins are 1/2 on the AtomS3 and 16/17 on the generic ESP32. Saved pin settings take precedence.
 4. Upload the sketch.
 
 ## License

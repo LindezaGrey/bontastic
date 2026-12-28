@@ -198,3 +198,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .credentials input,.credentials textarea{font:var(--mono)}
 .seg{flex-wrap:nowrap}
 .seg button{padding-inline:6px}
+.help{font-size:15px;line-height:1.4;margin:0;color:var(--soft)}
+.sweep{margin-top:20px}
+.mesh-actions button{font-size:15px;padding:10px 4px;color:var(--acid);border:1px solid var(--line);border-radius:7px;white-space:normal}
+.mesh-actions button:hover{background:#b6ff5715}
+.credentials select{font:var(--mono)}

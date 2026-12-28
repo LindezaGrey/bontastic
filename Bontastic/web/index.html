@@ -55,6 +55,9 @@
             <label>Template<select v-model="job.type"><option v-for="(label,id) in templates" :value="id">{{label}}</option></select></label>
             <template v-if="message">
               <label v-if="job.type==='mesh'">Sender<input v-model="job.sender" maxlength="32"></label>
+              <label v-if="job.type==='mesh'">Channel (blank for direct)<input v-model="job.meshChannel" maxlength="31"></label>
+              <label v-if="job.type==='channel'">Channel<input v-model="job.channel" maxlength="31"></label>
+              <label v-if="job.type==='direct'">Sender ID<input v-model="job.contact" maxlength="6"></label>
               <label>Time<input type="datetime-local" v-model="job.stamp"></label>
               <label class="inline"><input type="checkbox" v-model="job.compact">Compact header</label>
             </template>
@@ -72,6 +75,7 @@
             <label>Lines<input type="number" min="1" max="50" v-model.number="lines"></label>
             <div class="preview-title">Virtual paper <span>{{millimeters}} mm</span></div>
             <button class="wide" :disabled="!length" @click="cutPaper"><icon name="Scissors"></icon>Cut paper</button>
+            <button v-if="device && supports('rawPrint')" class="wide" :disabled="!length || out" @click="printRoll"><icon name="Printer"></icon>Print virtual receipt</button>
             <a v-for="(url,i) in lastCut" class="save" :href="url" :download="'cut-'+(i+1)+'.png'"><icon name="Download"></icon>Save last cut{{lastCut.length>1?' · '+(i+1):''}}</a>
             <template v-for="(url,i) in rollImages">
               <div class="preview"><img :src="url" alt="Current paper"></div>
@@ -90,27 +94,62 @@
               <label v-for="(values,key) in options">{{key==='charset'?'Character set':'Code page'}}<select v-model.number="s[key]" @change="change(key)"><option v-for="(name,i) in values" :value="+i">{{name}}</option></select></label>
             </template>
             <template v-if="section==='Heat'">
+              <button v-if="supports('rawPrint')" class="wide" @click="show('calibrate')"><icon name="SlidersHorizontal"></icon>Calibration sweep</button>
               <label v-for="[key,name,max] in heat">{{name}} <output>{{s[key]}}</output><input type="range" v-model.number="s[key]" min="0" :max="max" @change="change(key)"></label>
             </template>
             <template v-if="section==='Pins'">
+              <label v-if="supports('flip180')" class="inline"><input type="checkbox" v-model="s.flip180" :true-value="1" :false-value="0" @change="change('flip180')">Rotate output 180° for inverted mount</label>
               <label v-for="(name,key) in pins">{{name}} GPIO<input type="number" min="0" max="40" v-model.number="s[key]" @change="change(key)"></label>
+              <button class="wide" v-if="device && supports('uartProbe')" :disabled="!!command" @click="control('probe')">Test UART pins</button>
             </template>
           </fieldset>
+          <template v-if="panel==='calibrate'">
+            <fieldset :disabled="busy || connecting">
+              <label>Parameter<select v-model="calibration.key" @change="resetRange"><option v-for="[key,name] in heat.slice(0,4)" :value="key">{{name}}</option></select></label>
+              <div class="row">
+                <label>From<input type="number" min="0" :max="calibration.max" v-model.number="calibration.from"></label>
+                <label>To<input type="number" min="0" :max="calibration.max" v-model.number="calibration.to"></label>
+                <label>Step<input type="number" min="1" v-model.number="calibration.step"></label>
+              </div>
+              <p v-if="!sampleCount" class="pin-note">Use whole numbers from 0 to {{calibration.max}}, an increasing range and a positive step.</p>
+              <template v-else>
+                <div class="preview-title">Test target<span>{{sampleCount}} samples</span></div>
+                <div class="preview"><img :src="targetImage" alt="Labeled fill ramp, solid bar and hairlines"></div>
+                <p class="help">{{device?'Compare the printed bands and fine lines. The original value is restored after the sweep.':'Preview the patterns on the roll. Compare print quality on a physical printer.'}}</p>
+              </template>
+            </fieldset>
+            <button v-if="calibration.running" class="wide sweep" :disabled="calibration.stop" @click="calibration.stop=true">{{calibration.stop?'Stopping…':'Stop sweep'}} · {{progress}}</button>
+            <button v-else class="wide primary sweep" :disabled="!sampleCount || out || busy || connecting || !supports('rawPrint')" @click="calibrate">{{device?'Print':'Simulate'}} sweep</button>
+          </template>
           <fieldset v-if="panel==='mesh'" :disabled="busy || connecting || !!command">
             <div class="state" :class="mesh?'ok':'muted'"><icon name="Radio"></icon>Mesh link<strong>{{mesh?'Online':'Offline'}}</strong></div>
-            <button v-if="canControl" class="wide" @click="control('reconnect')"><icon name="Radio"></icon>{{command==='reconnect'?'Reconnecting…':'Reconnect mesh'}}</button>
-            <label v-if="supports('meshProtocol')">Protocol<select aria-label="Protocol" v-model.number="s.meshProtocol" @change="change('meshProtocol')"><option :value="0">Meshtastic</option><option :value="1">MeshCore</option></select></label>
+            <p class="help" v-if="meshStatus && !['connected','disabled','disconnected'].includes(meshStatus)" role="status">{{meshStatus}}</p>
+            <template v-if="device && (canControl || supports('meshConnect')) && s.meshProtocol!==2">
+              <button class="wide" @click="control('reconnect')"><icon name="Radio"></icon>{{command==='reconnect'?'Reconnecting…':'Reconnect mesh'}}</button>
+              <div class="row mesh-actions" v-if="supports('meshConnect')">
+                <button v-if="canControl" @click="control('scan')">{{command==='scan'?'Scanning…':'Scan devices'}}</button>
+                <button @click="control('disconnect')">Disconnect mesh</button>
+              </div>
+            </template>
+            <label v-if="supports('meshProtocol')">Protocol<select aria-label="Protocol" v-model.number="s.meshProtocol" @change="change('meshProtocol')"><option :value="0">Meshtastic</option><option :value="1">MeshCore</option><option v-if="supports('meshConnect')" :value="2">No mesh link</option></select></label>
             <div v-else class="state">Protocol<strong>Meshtastic only</strong></div>
             <p v-if="restart" class="pin-note" role="status">Restart the printer to use {{protocol}}.</p>
             <p class="pin-note" v-if="device">The printer prints and logs each new pairing PIN.</p>
             <div v-for="(key,name) in networks" :key="key" class="credentials">
               <div class="preview-title">{{name}}<span v-if="name===protocol">Selected</span></div>
+              <label v-if="nodes.some(node=>node.mc===(key==='mc'))">Nearby radios
+                <select :aria-label="name+' nearby radios'" value="" @change="selectNode($event.target.value,key==='mc');$event.target.value=''">
+                  <option value="" disabled>Choose a radio</option>
+                  <option v-for="node in nodes.filter(node=>node.mc===(key==='mc'))" :key="node.addr" :value="node.name">{{node.name}} · {{node.addr}}</option>
+                </select>
+              </label>
               <div class="row">
                 <label>Device name<input :aria-label="name+' device name'" v-model="s[key+'Name']" maxlength="31" @change="change(key+'Name')"></label>
                 <label>Pairing PIN<input :aria-label="name+' pairing PIN'" type="password" maxlength="15" autocomplete="off" v-model="s[key+'Pin']" @change="change(key+'Pin')"></label>
               </div>
             </div>
-            <p class="pin-note" v-if="device && s.meshProtocol===1">Firmware a8c329b uses the Meshtastic PIN for MeshCore pairing.</p>
+            <p v-if="device && supports('meshConnect') && !s.mcName" class="help">A blank MeshCore name selects the first radio advertising the Nordic UART service.</p>
+            <p class="pin-note" v-if="device && !supports('meshConnect') && s.meshProtocol===1">Firmware a8c329b uses the Meshtastic PIN for MeshCore pairing.</p>
             <div v-if="supports('contestMin') && supports('contestQR')" class="credentials">
               <div class="preview-title">Timed QR<span>{{s.contestMin && s.contestQR?'Every '+s.contestMin+' min':'Off'}}</span></div>
               <label>Interval in minutes (0 = off)<input type="number" min="0" max="255" v-model.number="s.contestMin" @change="change('contestMin')"></label>
@@ -122,6 +161,7 @@
             <div class="state" v-for="[icon,title,value,flag] in states" :class="flag"><icon :name="icon"></icon>{{title}}<strong>{{value}}</strong></div>
             <button class="state" @click="show('mesh')"><icon name="Cpu"></icon>Mesh settings<strong>{{protocol}}{{restart?' · Restart':''}}</strong></button>
             <div class="state"><icon name="Bluetooth"></icon>Bluetooth<strong>{{device?'Connected':'Disconnected'}}</strong></div>
+            <button v-if="device && supports('printerFlush')" class="state" :disabled="busy || !!command" @click="control('flush')"><icon name="ArrowDownToLine"></icon>{{command==='flush'?'Flushing…':'Flush printer buffer'}}<strong aria-hidden="true">›</strong></button>
             <button v-if="canControl" class="state" :disabled="busy || command==='reboot'" @click="control('reboot')"><icon name="RotateCcw"></icon>{{command==='reboot'?'Rebooting…':'Reboot ESP32'}}<strong aria-hidden="true">›</strong></button>
             <div v-if="!device && !connecting" class="row switches">
               <label class="inline"><input type="checkbox" v-model="out">Paper out</label>

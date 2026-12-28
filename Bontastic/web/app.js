@@ -1,3 +1,4 @@
+import {sweeps,calibrationTarget,rasterPackets} from './raster.js'
 import {createScene} from './scene.js'
 import {receipt, paperReady, templates} from './paper.js'
 import {printerLink, bytes} from './bluetooth.js'
@@ -7,11 +8,11 @@ import {options} from './options.js'
 const {createApp,ref,reactive,computed,watch,onMounted}=Vue
 const app=createApp({
   setup() {
-    const defaults={heatDots:11,heatTime:120,heatInterval:40,density:10,breakTime:2,lineHeight:30,font:0,size:0,justify:0,decorations:0,charset:2,codePage:23,meshName:'',meshPin:'',printerRxPin:6,printerTxPin:7,printerErrorPin:8,meshProtocol:0,mcName:'',mcPin:'',contestMin:0,contestQR:''}
+    const defaults={heatDots:11,heatTime:120,heatInterval:40,density:10,breakTime:2,lineHeight:30,font:0,size:0,justify:0,decorations:0,charset:2,codePage:23,meshName:'',meshPin:'',printerRxPin:6,printerTxPin:7,printerErrorPin:8,meshProtocol:0,mcName:'',mcPin:'',contestMin:0,contestQR:'',flip180:0}
     const s=reactive({...defaults})
-    const job=reactive({type:'test',sender:'Peter',body:'Hello from the mesh!',compact:true,stamp:new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)})
+    const job=reactive({type:'test',sender:'Peter',channel:'Public',meshChannel:'',contact:'A1B2C3',body:'Hello from the mesh!',compact:true,stamp:new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)})
     const tabs=[['print','Printer','Test print'],['feed','ArrowDownToLine','Feed'],['settings','SlidersHorizontal','Settings'],['status','Activity','Status']]
-    const titles={...Object.fromEntries(tabs.map(([key,,label])=>[key,label])),mesh:'AtomS3 · Mesh'}
+    const titles={...Object.fromEntries(tabs.map(([key,,label])=>[key,label])),mesh:'AtomS3 · Mesh',calibrate:'Calibration'}
     const tools=[['ZoomIn','Zoom in','in'],['ZoomOut','Zoom out','out'],['RotateCcw','Reset view','reset'],['Maximize','Full screen','full']]
     const heat=[['density','Density',31],['heatDots','Heating dots',15],['heatTime','Heating time',255],['heatInterval','Heating interval',255],['breakTime','Break time',7]]
     const pins={printerRxPin:'RX',printerTxPin:'TX',printerErrorPin:'DTR / error'}
@@ -25,15 +26,16 @@ const app=createApp({
     const supports=key=>!available.value || available.value.includes(key)
     const canControl=computed(()=>!!device.value && supports('deviceCommand'))
     const command=ref('')
-    const protocols=['Meshtastic','MeshCore']
+    const meshStatus=ref(''),nodes=ref([])
+    const protocols=['Meshtastic','MeshCore','No mesh link']
     const protocol=computed(()=>protocols[s.meshProtocol] || 'Unknown')
-    const restart=computed(()=>!!device.value && initialProtocol.value!==s.meshProtocol)
+    const restart=computed(()=>!!device.value && !supports('meshConnect') && initialProtocol.value!==s.meshProtocol)
     const networks=computed(()=>supports('mcName') && supports('mcPin') ? {Meshtastic:'mesh',MeshCore:'mc'} : {Meshtastic:'mesh'})
     const validLines=computed(()=>Number.isInteger(lines.value)&&lines.value>=1&&lines.value<=50)
     const states=computed(()=>[
       ['Printer','Printer',out.value?'Paused':busy.value?'Printing':'Ready',out.value?'warning':'ok'],
       ['ScrollText','Paper',out.value?'Empty':'Loaded',out.value?'warning':''],
-      ['Radio','Mesh',mesh.value?'Online':'Offline',mesh.value?'ok':'muted']
+      ['Radio','Mesh',s.meshProtocol===2?'Disabled':mesh.value?'Online':'Offline',mesh.value?'ok':'muted']
     ])
     let scene, timer, file, image, page, saved, savedStatus, active, generation=0
     function log(label) {
@@ -47,6 +49,7 @@ const app=createApp({
       timer=setTimeout(()=>notice.value='',4200)
     }
     function show(key) {
+      if(calibration.running && key==='settings') key='calibrate'
       if(moving.value) scene.finish()
       panel.value=panel.value===key?'':key
     }
@@ -61,7 +64,27 @@ const app=createApp({
       if(key==='log') log(value.replace(/(MESH_PIN|MC_PIN):.*/gi,'$1 ••••'))
       else if(key==='printerStatus') out.value=!!value
       else if(key==='meshConnected') mesh.value=!!value
-      else if(key==='deviceCommand' && command.value==='reconnect') {
+      else if(key==='meshScan') {
+        try {
+          const list=JSON.parse(value)
+          nodes.value=list.filter(n=>n.name)
+        } catch {nodes.value=[]}
+      }
+      else if(key==='meshStatus') {
+        meshStatus.value=value
+        if(!connecting.value && command.value!=='scan' && supports('meshScan') && ['connecting','scan complete','Target not found'].includes(value))
+          refreshNodes()
+      }
+      else if(key==='deviceCommand' && value==='scanned') {
+        if(command.value==='scan') command.value=''
+        refreshNodes().then(()=>{if(device.value) toast(nodes.value.length+' named radios found.')})
+      }
+      else if(key==='deviceCommand' && command.value==='disconnect' && value==='disconnected') {
+        command.value=''
+        mesh.value=false
+        toast('Mesh disconnected.')
+      }
+      else if(key==='deviceCommand' && command.value==='reconnect' && ['connected','failed'].includes(value)) {
         command.value=''
         mesh.value=value==='connected'
         toast(mesh.value?'Mesh reconnected.':'Mesh reconnect failed. Check Status for details.')
@@ -74,6 +97,8 @@ const app=createApp({
     const link=printerLink(update,()=>{
       if(device.value) toast(command.value==='reboot'?'ESP32 disconnected. Connect again after it restarts.':'Disconnected. Simulator active.')
       command.value=''
+      meshStatus.value=''
+      nodes.value=[]
       Object.assign(s,saved)
       mesh.value=savedStatus.mesh
       out.value=savedStatus.out
@@ -100,14 +125,35 @@ const app=createApp({
         if(e.name!=='NotFoundError') toast(e.message)
       } finally {connecting.value=false}
     }
+    async function refreshNodes() {
+      const session=active
+      if(!session || !supports('meshScan')) return
+      try {
+        const value=await link.read('meshScan')
+        if(active===session) update('meshScan',value)
+      } catch(e) {if(active===session) log(e.message)}
+    }
     async function control(action) {
-      if(!canControl.value || busy.value || command.value==='reboot' || command.value===action) return
+      if(!device.value || busy.value || command.value==='reboot' || command.value===action) return
       if(action==='reboot' && !confirm('Reboot the ESP32? Bluetooth will disconnect.')) return
       command.value=action
       const session=active
       try {
-        await link.send('deviceCommand',action)
-        if(active===session && command.value===action) toast(action==='reboot'?'Reboot requested.':'Mesh reconnect requested.')
+        if(action==='flush') {
+          await link.send('printerFlush','1')
+          if(active===session) toast('Printer buffer flushed.')
+        } else if(action==='probe') {
+          const reply=await link.send('uartProbe',new Uint8Array([s.printerRxPin,s.printerTxPin,3,16,4,1]))
+          if(active===session) toast(reply.length?'UART reply · '+bontasticBitmap.hexPreview(reply,16):'No UART reply on these pins.')
+        } else if(!canControl.value) {
+          await link.send('meshConnect',action==='disconnect'?'disconnect':'connect')
+        } else {
+          await link.send('deviceCommand',action)
+          if(active===session && command.value===action && ['reboot','reconnect'].includes(action))
+            toast(action==='reboot'?'Reboot requested.':'Mesh reconnect requested.')
+          return
+        }
+        if(active===session) command.value=''
       } catch(e) {
         if(active===session) {
           command.value=''
@@ -131,9 +177,10 @@ const app=createApp({
         return toast('Enter a whole number from 0 to '+max+'.')
       }
       const limit=key==='contestQR'?199:key.endsWith('Name')?31:15
-      if(typeof value==='string' && ((!value && device.value) || bytes(value).length>limit)) {
+      const required=device.value && !['mcName','contestQR'].includes(key)
+      if(typeof value==='string' && ((!value && required) || bytes(value).length>limit)) {
         s[key]=active?.[key]??defaults[key]
-        return toast('Enter '+(device.value?1:0)+' to '+limit+' bytes.')
+        return toast('Enter '+(required?1:0)+' to '+limit+' bytes.')
       }
       if(!device.value) return
       const previous=active
@@ -145,6 +192,11 @@ const app=createApp({
         if(active===previous) s[key]=previous[key]
         toast(e.message)
       }
+    }
+    function selectNode(name,mc) {
+      const key=mc?'mcName':'meshName'
+      s[key]=name
+      change(key)
     }
     function decorate(i) {
       s.decorations^=1<<i
@@ -229,6 +281,70 @@ const app=createApp({
     }
     const millimeters=computed(()=>Math.round(length.value*mmPerDot))
     const rollImages=computed(()=>length.value && panel.value==='feed' ? paperImages() : [])
+    const calibration=reactive({key:'density',running:false,stop:false})
+    function resetRange() {
+      const [from,to,step,max]=sweeps[calibration.key]
+      Object.assign(calibration,{from,to,step,max})
+    }
+    resetRange()
+    const sampleCount=computed(()=>{
+      const {from,to,step,max}=calibration
+      if(![from,to,step].every(Number.isInteger) || from<0 || to>max || from>to || step<1) return 0
+      return Math.floor((to-from)/step)+1
+    })
+    const target=value=>calibrationTarget(calibration.key+' = '+value,s.flip180 || s.decorations&16)
+    const targetImage=computed(()=>sampleCount.value ? target(calibration.from).toDataURL() : '')
+    const sendRaster=canvas=>link.send('rawPrint',rasterPackets(canvas),(n,total)=>progress.value='Sending '+Math.round(n*100/total)+'%')
+    async function calibrate() {
+      if(!sampleCount.value || busy.value || out.value) return
+      const {key,from,to,step}=calibration
+      const session=active
+      const live=!!session
+      let original, result
+      busy.value=calibration.running=true
+      calibration.stop=false
+      try {
+        if(live) {
+          const savedValue=await link.read(key)
+          if(!/^\d+$/.test(savedValue)) throw Error('Could not read the original setting.')
+          original=Number(savedValue)
+        }
+        for(let v=from;v<=to;v+=step) {
+          if(calibration.stop || out.value || active!==session) break
+          const page=target(v)
+          progress.value=key+' = '+v
+          if(live) {
+            await link.send(key,v)
+            await sendRaster(page)
+          }
+          addPaper(page,400)
+          await new Promise(resolve=>setTimeout(resolve,live?2500:500))
+        }
+        result=calibration.stop || out.value?'Sweep stopped.':'Sweep complete.'
+      } catch(e) {result=e.message}
+      finally {
+        if(live && Number.isInteger(original)) {
+          try {
+            if(active!==session) throw Error()
+            await link.send(key,original)
+            result+=' Original value restored.'
+          } catch {result='Check '+key+' on the printer. Original value was '+original+'.'}
+        }
+        busy.value=calibration.running=false
+        toast(result)
+      }
+    }
+    async function printRoll() {
+      if(busy.value || out.value || !length.value) return
+      busy.value=true
+      try {
+        const packets=roll.flatMap(strip=>rasterPackets(strip,true))
+        if(!packets.some(packet=>packet.subarray(8).some(Boolean))) throw Error('The receipt is blank.')
+        await link.send('rawPrint',packets,(n,total)=>progress.value='Sending '+Math.round(n*100/total)+'%')
+        toast('Virtual receipt sent to printer.')
+      } catch(e) {toast(e.message)}
+      finally {busy.value=false}
+    }
     async function run() {
       const feeding=panel.value==='feed'
       const live=device.value, print=page, type=job.type
@@ -240,9 +356,11 @@ const app=createApp({
         const output=feeding?blank(height):print
         if(live) {
           if(feeding) await link.send('feed',lines.value)
-          else if((type==='text'||type==='qr') && bytes(job.body).length<=509) await link.send(type==='qr'?'printQr':'printText',job.body)
+          else if((type==='text' || type==='qr' && !s.flip180 && !(s.decorations&16)) && bytes(job.body).length<=509)
+            await link.send(type==='qr'?'printQr':'printText',job.body)
+          else if(supports('rawPrint')) await sendRaster(print)
           else {
-            const raster=type==='bitmap'?image:receipt(job,{...s,decorations:s.decorations&15},image)
+            const raster=type==='bitmap'?image:receipt(job,{...s,decorations:s.decorations&15,flip180:0},image)
             const blob=await new Promise(resolve=>raster.toBlob(resolve))
             const data=await bontasticBitmap.encodeBitmapFromFile(blob)
             await link.send('bitmap',data,(n,total)=>progress.value='Sending '+Math.round(n*100/total)+'%')
@@ -276,6 +394,7 @@ const app=createApp({
       refresh()
       if(page) addPaper(page,0)
       log('Simulator ready')
+      if(location.hash==='#simulator') panel.value='print'
       try {
         scene=await createScene(document.querySelector('#stage'),show,(open,motion)=>{exploded.value=open;moving.value=motion})
         ready.value=true
@@ -288,7 +407,7 @@ const app=createApp({
         last.value=paperImages()[0]
       }
     })
-    return {s,job,tabs,titles,tools,heat,pins,formats,styles,options,templates,section,panel,notice,events,effects,hex,length,lastCut,lines,busy,progress,device,connecting,supports,canControl,command,control,protocol,restart,ready,moving,exploded,fallback,mesh,out,preview,last,sample,problem,message,networks,validLines,states,show,view,connect,change,decorate,upload,convert,cutPaper,rollImages,millimeters,run}
+    return {s,job,tabs,titles,tools,heat,pins,formats,styles,options,templates,section,panel,notice,events,effects,hex,length,lastCut,lines,busy,progress,device,connecting,supports,canControl,command,control,meshStatus,nodes,selectNode,calibration,calibrate,resetRange,sampleCount,targetImage,printRoll,protocol,restart,ready,moving,exploded,fallback,mesh,out,preview,last,sample,problem,message,networks,validLines,states,show,view,connect,change,decorate,upload,convert,cutPaper,rollImages,millimeters,run}
   }
 })
 app.component('icon',{props:['name'],template:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use :href="\'assets/icons.svg#\'+name"/></svg>'})

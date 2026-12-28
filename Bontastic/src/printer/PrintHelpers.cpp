@@ -1,15 +1,27 @@
 #include "PrintHelpers.h"
 #include "Bontastic_Thermal.h"
 #include "PrinterControl.h"
-#include "assets/bontastic.h"
-#include "src/printer/assets/congresslogo.h"
+#include "src/printer/assets/40c3.h"
 #include "MeshtasticBLELogger.h"
 #include "EmojiTable.h"
 #include <time.h>
 #include <vector>
 #include <sstream>
 
-Bontastic_Thermal printer(&Serial);
+HardwareSerial &printerUart = Serial2;
+Bontastic_Thermal printer(&printerUart);
+
+static SemaphoreHandle_t printMutex = xSemaphoreCreateRecursiveMutex();
+
+PrintJob::PrintJob()
+{
+    xSemaphoreTakeRecursive(printMutex, portMAX_DELAY);
+}
+
+PrintJob::~PrintJob()
+{
+    xSemaphoreGiveRecursive(printMutex);
+}
 
 static uint8_t reverseBits(uint8_t b)
 {
@@ -21,6 +33,7 @@ static uint8_t reverseBits(uint8_t b)
 
 void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *data, size_t len, bool upsideDown)
 {
+    PrintJob job;
     if (!data || !len)
     {
         return;
@@ -51,8 +64,10 @@ void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *dat
 
 void updatePrinterPins(int rx, int tx)
 {
-    Serial.end();
-    Serial.begin(9600, SERIAL_8N1, rx, tx);
+    PrintJob job;
+    printerUart.end();
+    printerUart.setTxBufferSize(printerTxCapacity);
+    printerUart.begin(9600, SERIAL_8N1, rx, tx);
     printer.begin();
     applyPrinterSettings();
 }
@@ -65,10 +80,9 @@ void printerSetup()
 
 void printStartupLogo()
 {
-    bleLog("Startup bitmap print");
-    // printer.gsV0(0, bontastic_width / 8, bontastic_height, bontastic_data, sizeof(bontastic_data));
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
-    gsV0WithUpsideDown(congresslogo_width / 8, congresslogo_height, congresslogo_data, sizeof(congresslogo_data), upsideDown);
+    PrintJob job;
+    bleLog("Printing 40C3 logo");
+    gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), printerFlipActive());
     printer.feed(2);
 }
 
@@ -90,7 +104,7 @@ std::string processTextForPrinter(const std::string &utf8)
         uint32_t cp = 0;
         size_t next_i = i;
 
-        if ((c & 0xE0) == 0xC0) // 2-byte
+        if ((c & 0xE0) == 0xC0)
         {
             if (i + 1 < utf8.size())
             {
@@ -103,7 +117,7 @@ std::string processTextForPrinter(const std::string &utf8)
                 continue;
             }
         }
-        else if ((c & 0xF0) == 0xE0) // 3-byte
+        else if ((c & 0xF0) == 0xE0)
         {
             if (i + 2 < utf8.size())
             {
@@ -116,7 +130,7 @@ std::string processTextForPrinter(const std::string &utf8)
                 continue;
             }
         }
-        else if ((c & 0xF8) == 0xF0) // 4-byte
+        else if ((c & 0xF8) == 0xF0)
         {
             if (i + 3 < utf8.size())
             {
@@ -135,7 +149,6 @@ std::string processTextForPrinter(const std::string &utf8)
             continue;
         }
 
-        // Check if it's a printable ISO-8859-1 char (U+0080 to U+00FF)
         if (cp >= 0x80 && cp <= 0xFF)
         {
             result += (char)cp;
@@ -143,7 +156,6 @@ std::string processTextForPrinter(const std::string &utf8)
             continue;
         }
 
-        // Check emoji map
         bool found = false;
         for (const auto &entry : emojiTable)
         {
@@ -157,7 +169,7 @@ std::string processTextForPrinter(const std::string &utf8)
 
         if (!found)
         {
-            // If it's a high codepoint (likely emoji or symbol), maybe print [?]
+
             if (cp > 0xFF)
             {
                 result += "[?]";
@@ -175,14 +187,9 @@ std::string processTextForPrinter(const std::string &utf8)
 static int getCharsPerLine()
 {
     const PrinterSettings &settings = getPrinterSettings();
-    // Standard 58mm Thermal Printer (384 dots width)
-    // Font A: 12x24 dots -> 384 / 12 = 32 characters
-    // Font B: 9x17 dots  -> 384 / 9  = 42.66 -> 42 characters
+
     int baseChars = (settings.font != 0) ? 42 : 32;
 
-    // Check for double width (Size 'L' or doubleWidth decoration)
-    // Size: 0=S, 1=M, 2=L (L includes double width)
-    // Decorations: 0x08 is double width
     bool isDoubleWidth = (settings.size == 2) || (settings.decorations & 0x08);
 
     if (isDoubleWidth)
@@ -245,7 +252,7 @@ static std::vector<std::string> wrapText(const std::string &text, size_t maxWidt
 
 void printStyledText(const std::string &text)
 {
-    bool upsideDown = (getPrinterSettings().decorations & 0x10) != 0;
+    bool upsideDown = printerFlipActive();
     if (upsideDown)
     {
         std::vector<std::string> lines = wrapText(text, getCharsPerLine());
@@ -260,55 +267,78 @@ void printStyledText(const std::string &text)
     }
 }
 
-void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint32_t timestamp)
+void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint32_t timestamp,
+                      const char *channel)
 {
+    PrintJob job;
     bleLogf("TEXT %u bytes", (unsigned)size);
 
-    // Format time
+    Serial.printf("MSG %s %s %u: %.*s\n",
+                  sender && sender[0] ? sender : "?",
+                  channel && channel[0] ? channel : "direct",
+                  (unsigned)timestamp,
+                  (int)size, (const char *)data);
+
     time_t t = (time_t)timestamp;
     struct tm *tm = localtime(&t);
-    char timeBuf[32];
-    strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", tm);
-
-    printer.println(F("----------------"));
-    printer.print(F("From: "));
-    bool inverse = getPrinterSettings().decorations & 0x02;
-    if (inverse)
-    {
-        printer.inverseOff();
-    }
-    else
-    {
-        printer.inverseOn();
-    }
-    printer.println(sender);
-    applyPrinterSettings();
-    printer.print(F("Time: "));
-    printer.println(timeBuf);
+    char timeBuf[16];
+    strftime(timeBuf, sizeof(timeBuf), "%d.%m. %H:%M", tm);
 
     std::string utf8((const char *)data, size);
     std::string processed = processTextForPrinter(utf8);
+    std::vector<std::string> lines = wrapText(processed, getCharsPerLine());
 
-    printStyledText(processed);
-    printer.feed(2);
+    std::string tag = processTextForPrinter(channel && channel[0] ? channel : "direct");
+    tag.resize(std::min<size_t>(tag.size(), 25));
+    std::string senderStr = processTextForPrinter(sender && sender[0] ? sender : "?");
+    senderStr.resize(std::min(senderStr.size(), 42 - (4 + strlen(timeBuf) + tag.size())));
+
+    bool upsideDown = printerFlipActive();
+
+    auto printHeader = [&]()
+    {
+        printer.setSize('S');
+        printer.doubleWidthOff();
+        printer.setFont('B');
+        printer.inverseOn();
+        printer.print((" " + senderStr + " ").c_str());
+        printer.inverseOff();
+        printer.print(" ");
+        printer.print(timeBuf);
+        printer.print(" ");
+        printer.println(tag.c_str());
+        applyPrinterSettings();
+    };
+
+    if (upsideDown)
+    {
+        for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+        {
+            printer.println(it->c_str());
+        }
+        printHeader();
+    }
+    else
+    {
+        printHeader();
+        for (const auto &line : lines)
+        {
+            printer.println(line.c_str());
+        }
+    }
+    printer.feed(1);
 }
 
 void printPosition(double lat, double lon, int32_t alt)
 {
     bleLogf("POS lat=%.7f lon=%.7f alt=%ld", lat, lon, (long)alt);
-
-    // printer.print("POS lat=");
-    // printer.print(lat, 7);
-    // printer.print(" lon=");
-    // printer.print(lon, 7);
-    // printer.print(" alt=");
-    // printer.println(alt);
 }
 
 void printNodeInfo(uint32_t num, const char *name)
 {
     bleLogf("NODE %lu %s", (unsigned long)num, name ? name : "");
 
+    PrintJob job;
     printer.print("NODE ");
     printer.print(num);
     printer.print(" ");
@@ -323,6 +353,7 @@ void printBinaryPayload(const uint8_t *data, size_t size)
 void printInfo(const char *label, const char *value)
 {
     bleLogf("%s: %s", label ? label : "", value ? value : "");
+    PrintJob job;
 
     printer.print(label);
     printer.print(": ");

@@ -109,23 +109,25 @@ export function receipt(job, s, image) {
   if(type==='text') text(body)
   if(type==='qr' && body) qr(body)
   if(type==='bitmap' && image) row(image.height,(ctx,top)=>ctx.drawImage(image,0,top))
-  if(type==='boot' || type==='timed') row(228,(ctx,top)=>ctx.drawImage(logo,117,top,150,196))
+  if(type==='boot' || type==='timed') row(502+2*s.lineHeight,(ctx,top)=>ctx.drawImage(logo,0,top,384,502))
   if(type==='timed') {
     qr(s.contestQR || 'https://meshtastic.org/e/?add=true#CjESILQC2idq9-coIo9Sggdz78UgpetPU2o7-F2ITBLHMOyWGglib250YXN0aWMoATABEg8IATgDQANIAVAbaAHABgE')
     text('Hint for the badge',true)
   }
   if(['mesh','channel','direct'].includes(type)) {
     const channel = type==='channel' && body.match(/^(.{1,32}): /)
-    const sender = type==='direct' ? 'A1B2C3' : type==='channel' ? channel?.[1] || 'Public' : job.sender || '!a1b2c3d4'
+    const sender = type==='direct' ? job.contact || 'A1B2C3' : type==='channel' ? channel?.[1] || job.channel || 'Public' : job.sender || '!a1b2c3d4'
+    const source=(type==='channel' ? job.channel || 'Public' : type==='mesh' && job.meshChannel || 'direct').slice(0,25)
     const time = stamp.replace(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d).*/, '$3.$2. $4')
     if(compact) row(s.lineHeight,(ctx,top)=>{
-      const tag=' '+sender.slice(0,Math.max(1,39-time.length))+' '
+      const suffix=' '+time+' '+source
+      const tag=' '+sender.slice(0,Math.max(1,40-suffix.length))+' '
       ctx.font='bold 15px Hack'
-      const x=align((tag.length+time.length+1)*9)
+      const x=align((tag.length+suffix.length)*9)
       ctx.fillRect(x,top,tag.length*9,21)
-      ctx.fillText(time,x+tag.length*9+9,top+16)
+      ctx.fillText(suffix,x+tag.length*9,top+16,suffix.length*9)
       ctx.fillStyle='#fff'
-      ctx.fillText(tag,x,top+16)
+      ctx.fillText(tag,x,top+16,tag.length*9)
       ctx.fillStyle='#111'
     })
     else text('----------------\nFrom: '+sender+'\nTime: '+stamp.replace('T',' '))
@@ -137,7 +139,7 @@ export function receipt(job, s, image) {
   ctx.fillStyle='white'
   ctx.fillRect(0,0,width,paper.height)
   ctx.fillStyle='#111'
-  if(s.decorations&16) {
+  if(s.flip180 || s.decorations&16) {
     ctx.translate(width,paper.height)
     ctx.rotate(Math.PI)
   }

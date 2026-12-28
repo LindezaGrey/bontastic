@@ -4,15 +4,16 @@ const common = {
   lineHeight:0x07, font:0x08, size:0x09, justify:0x0a, decorations:0x0b, feed:0x0c,
   charset:0x0d, codePage:0x0e, printText:0x0f, meshName:0x10, meshPin:0x11,
   meshConnected:0x15, bitmap:0x16, log:0x17, printerStatus:0x18, printerErrorPin:0x19,
-  deviceCommand:0x21
+  rawPrint:0x1a, uartProbe:0x1e, printerFlush:0x24, flip180:0x25
 }
-const legacy = {printerRxPin:0x12, printerTxPin:0x13, printQr:0x14}
+const legacy = {deviceCommand:0x21, printerRxPin:0x12, printerTxPin:0x13, printQr:0x14}
 const multiMesh = {
+  meshStatus:0x21, meshConnect:0x22, meshScan:0x23, deviceCommand:0x26,
   meshProtocol:0x12, contestMin:0x13, contestQR:0x14,
   printerRxPin:0x1b, printerTxPin:0x1c, printQr:0x1d, mcName:0x1f, mcPin:0x20
 }
-const strings=['meshName','meshPin','mcName','mcPin','contestQR','log','deviceCommand']
-const commands=['printText','printQr','bitmap']
+const strings=['meshName','meshPin','mcName','mcPin','contestQR','log','meshStatus','meshScan','deviceCommand']
+const commands=['printText','printQr','bitmap','rawPrint','uartProbe','meshConnect','printerFlush']
 const decoder=new TextDecoder(), encoder=new TextEncoder()
 export const bytes = value=>encoder.encode(String(value))
 
@@ -32,7 +33,7 @@ export function printerLink(update,closed) {
   }
   async function connect() {
     if(!navigator.bluetooth) throw Error('Open this page in Chrome or Edge on HTTPS or localhost to use Bluetooth.')
-    device=await navigator.bluetooth.requestDevice({filters:[{services:[uuid(1)]}]})
+    device=await navigator.bluetooth.requestDevice({filters:[{services:[uuid(1)]},{namePrefix:'Bontastic'}],optionalServices:[uuid(1)]})
     listen(device,'gattserverdisconnected',close)
     const server=await device.gatt.connect()
     const service=await server.getPrimaryService(uuid(1))
@@ -44,7 +45,7 @@ export function printerLink(update,closed) {
       throw Error('Incomplete Bluetooth service. Reconnect the printer.')
     for(const [key,id] of Object.entries({...common,...profile})) {
       const c=byId.get(uuid(id))
-      if(!c) continue
+      if(!c || (key==='deviceCommand' && c.properties.read)) continue
       ports[key]=c
       if(commands.includes(key)) continue
       function read(view) {
@@ -66,16 +67,32 @@ export function printerLink(update,closed) {
     if(!device?.gatt.connected || !ports.printText) throw Error('Printer service unavailable.')
     return {name:device.name || 'Bontastic', keys:Object.keys(ports)}
   }
-  function send(key,value,progress) {
+  function enqueue(key,fn) {
     const port=ports[key]
     const task=queue.then(()=>{
       if(!port || ports[key]!==port) throw Error('Printer setting unavailable.')
-      if(key==='bitmap') return bontasticBitmap.sendBitmap(port,value,20,{onProgress:progress})
-      const payload=bytes(value)
-      return port.writeValueWithResponse ? port.writeValueWithResponse(payload) : port.writeValue(payload)
+      return fn(port)
     })
     queue=task.catch(()=>{})
     return task
   }
-  return {connect,close,send}
+  function read(key) {
+    return enqueue(key,async port=>decoder.decode(await port.readValue()))
+  }
+  function send(key,value,progress) {
+    return enqueue(key,async port=>{
+      if(key==='bitmap') return bontasticBitmap.sendBitmap(port,value,20,{onProgress:progress})
+      const write=data=>port.writeValueWithResponse ? port.writeValueWithResponse(data) : port.writeValue(data)
+      if(key==='rawPrint') {
+        for(let i=0;i<value.length;i++) {
+          await write(value[i])
+          progress?.(i+1,value.length)
+        }
+        return
+      }
+      await write(value instanceof Uint8Array ? value : bytes(value))
+      if(key==='uartProbe') return new Uint8Array((await port.readValue()).buffer)
+    })
+  }
+  return {connect,close,send,read}
 }
