@@ -58,14 +58,56 @@ function testPage(ctx) {
 }
 
 export function receipt(job, s, image) {
-  const paper = document.createElement('canvas')
-  paper.width = width
-  const lines = []
-  let y = 0
-  function row(height, paint) {
-    const top = y
-    lines.push(ctx=>paint(ctx,top))
-    y += height
+  return render(job,s,image,false)[0]
+}
+
+export function printedPages(data) {
+  const [kind,lineHeight,font,size,justify,decorations]=data
+  const type=({M:'mesh',T:'text',I:'info',L:'boot',C:'timed',Q:'qr',F:'feed'})[String.fromCharCode(kind)]
+  if(!type || lineHeight<24 || lineHeight>64) return []
+  const payload=data.subarray(6)
+  const body=type==='mesh' || type==='text' ? String.fromCharCode(...payload) : new TextDecoder().decode(payload)
+  if(type==='feed' && (!Number.isInteger(+body) || +body<1 || +body>50)) return []
+  const job={type,body}
+  if(type==='mesh') {
+    const [sender,suffix,lines]=body.split('\0')
+    if(lines===undefined) return []
+    Object.assign(job,{sender,suffix,compact:true,body:lines.slice(0,-1)})
+  }
+  return render(job,{lineHeight,font,size,justify,decorations,contestQR:body},null,true)
+}
+
+function render(job,s,image,live) {
+  const flipped=s.flip180 || s.decorations&16
+  const padding=live?0:12
+  const pages=[]
+  let lines=[],y=0
+  function finish() {
+    const paper=document.createElement('canvas')
+    paper.width=width
+    paper.height=y+2*padding
+    const ctx=paper.getContext('2d')
+    ctx.fillStyle='white'
+    ctx.fillRect(0,0,width,paper.height)
+    ctx.fillStyle='#111'
+    if(flipped) {
+      ctx.translate(width,paper.height)
+      ctx.rotate(Math.PI)
+    }
+    ctx.translate(0,padding)
+    for(const draw of lines) draw(ctx)
+    pages.push(paper)
+    lines=[]
+    y=0
+  }
+  function row(height,paint) {
+    if(y+height+2*padding>8192) {
+      if(!live) throw Error('Use a shorter message or image.')
+      finish()
+    }
+    const top=y
+    if(paint) lines.push(ctx=>paint(ctx,top))
+    y+=height
   }
   const dw = s.size===2 || (s.decorations & 8)
   const dh = s.size>0 ? 2 : 1
@@ -92,7 +134,7 @@ export function receipt(job, s, image) {
     }
   }
   function qr(value) {
-    const code = qrcode(0,'M')
+    const code = qrcode(0,live?'L':'M')
     code.addData(value)
     code.make()
     const n=code.getModuleCount()
@@ -104,8 +146,10 @@ export function receipt(job, s, image) {
     })
   }
   const {type,body,stamp,compact}=job
+  const feed=live ? ({mesh:1,text:2,qr:2,timed:2,feed:Number(body)})[type] : 0
+  if(feed && flipped) row(feed*s.lineHeight)
   if(type==='test') row(402, testPage)
-  if(type==='info') text('Manufacturer: Espressif')
+  if(type==='info') text(live?body:'Manufacturer: Espressif')
   if(type==='text') text(body)
   if(type==='qr' && body) qr(body)
   if(type==='bitmap' && image) row(image.height,(ctx,top)=>ctx.drawImage(image,0,top))
@@ -118,10 +162,10 @@ export function receipt(job, s, image) {
     const channel = type==='channel' && body.match(/^(.{1,32}): /)
     const sender = type==='direct' ? job.contact || 'A1B2C3' : type==='channel' ? channel?.[1] || job.channel || 'Public' : job.sender || '!a1b2c3d4'
     const source=(type==='channel' ? job.channel || 'Public' : type==='mesh' && job.meshChannel || 'direct').slice(0,25)
-    const time = stamp.replace(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d).*/, '$3.$2. $4')
+    const time = stamp?.replace(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d).*/, '$3.$2. $4')
     if(compact) row(s.lineHeight,(ctx,top)=>{
-      const suffix=' '+time+' '+source
-      const tag=' '+sender.slice(0,Math.max(1,40-suffix.length))+' '
+      const suffix=live?' '+job.suffix:' '+time+' '+source
+      const tag=' '+(live?job.sender:sender.slice(0,Math.max(1,40-suffix.length)))+' '
       ctx.font='bold 15px Hack'
       const x=align((tag.length+suffix.length)*9)
       ctx.fillRect(x,top,tag.length*9,21)
@@ -131,19 +175,9 @@ export function receipt(job, s, image) {
       ctx.fillStyle='#111'
     })
     else text('----------------\nFrom: '+sender+'\nTime: '+stamp.replace('T',' '))
-    text(channel ? body.slice(channel[0].length) : body)
+    if(body || !live) text(channel ? body.slice(channel[0].length) : body)
   }
-  if(y+24>8192) throw Error('Use a shorter message or image.')
-  paper.height = y+24
-  const ctx=paper.getContext('2d')
-  ctx.fillStyle='white'
-  ctx.fillRect(0,0,width,paper.height)
-  ctx.fillStyle='#111'
-  if(s.flip180 || s.decorations&16) {
-    ctx.translate(width,paper.height)
-    ctx.rotate(Math.PI)
-  }
-  ctx.translate(0,12)
-  for(const draw of lines) draw(ctx)
-  return paper
+  if(feed && !flipped) row(feed*s.lineHeight)
+  if(y || !live) finish()
+  return live && flipped ? pages.reverse() : pages
 }

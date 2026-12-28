@@ -1,6 +1,6 @@
 import {sweeps,calibrationTarget,rasterPackets} from './raster.js'
 import {createScene} from './scene.js'
-import {receipt, paperReady, templates} from './paper.js'
+import {receipt, printedPages, paperReady, templates} from './paper.js'
 import {printerLink, bytes} from './bluetooth.js'
 import {mmPerDot} from './roll.js'
 import {options} from './options.js'
@@ -61,7 +61,12 @@ const app=createApp({
       else scene[cmd]()
     }
     function update(key,value) {
-      if(key==='log') log(value.replace(/(MESH_PIN|MC_PIN):.*/gi,'$1 ••••'))
+      if(key==='paper') {
+        try {
+          for(const strip of printedPages(value)) addPaper(strip,Math.min(1800,300+strip.height*3))
+        } catch {log('Could not render a printer receipt.')}
+      }
+      else if(key==='log') log(value.replace(/(MESH_PIN|MC_PIN):.*/gi,'$1 ••••'))
       else if(key==='printerStatus') out.value=!!value
       else if(key==='meshConnected') mesh.value=!!value
       else if(key==='meshScan') {
@@ -119,6 +124,7 @@ const app=createApp({
         active={...s}
         available.value=keys
         initialProtocol.value=s.meshProtocol
+        if(keys.includes('paper')) log('Live paper connected')
         toast('Connected to '+name)
       } catch(e) {
         link.close()
@@ -338,9 +344,11 @@ const app=createApp({
       if(busy.value || out.value || !length.value) return
       busy.value=true
       try {
-        const packets=roll.flatMap(strip=>rasterPackets(strip,true))
+        const copy=roll.slice()
+        const packets=copy.flatMap(strip=>rasterPackets(strip,true))
         if(!packets.some(packet=>packet.subarray(8).some(Boolean))) throw Error('The receipt is blank.')
         await link.send('rawPrint',packets,(n,total)=>progress.value='Sending '+Math.round(n*100/total)+'%')
+        for(const strip of copy.reverse()) addPaper(strip,400)
         toast('Virtual receipt sent to printer.')
       } catch(e) {toast(e.message)}
       finally {busy.value=false}
@@ -348,6 +356,8 @@ const app=createApp({
     async function run() {
       const feeding=panel.value==='feed'
       const live=device.value, print=page, type=job.type
+      const native=feeding || ((type==='text' || type==='qr' && !s.flip180 && !(s.decorations&16)) && bytes(job.body).length<=509)
+      const mirrored=live && supports('paper') && native
       const label=feeding?'Feed '+lines.value+' lines':templates[type]
       busy.value=true
       progress.value='Sending…'
@@ -356,7 +366,7 @@ const app=createApp({
         const output=feeding?blank(height):print
         if(live) {
           if(feeding) await link.send('feed',lines.value)
-          else if((type==='text' || type==='qr' && !s.flip180 && !(s.decorations&16)) && bytes(job.body).length<=509)
+          else if(native)
             await link.send(type==='qr'?'printQr':'printText',job.body)
           else if(supports('rawPrint')) await sendRaster(print)
           else {
@@ -368,7 +378,7 @@ const app=createApp({
         }
         show('')
         if(exploded.value) {scene.toggle();scene.finish()}
-        addPaper(output,feeding?450:1400)
+        if(!mirrored) addPaper(output,feeding?450:1400)
         toast(label+(live?' sent to printer':' simulated'))
         if(!live) await new Promise(resolve=>setTimeout(resolve,feeding?450:1400))
       } catch(e) {toast(e.message)}

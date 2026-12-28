@@ -5,6 +5,7 @@
 #include "Bontastic_Thermal.h"
 #include "PrinterControl.h"
 #include "PrintHelpers.h"
+#include "PrintMirror.h"
 
 extern Bontastic_Thermal printer;
 
@@ -43,7 +44,7 @@ void contestQrLoop()
     const std::string content = settings.contestTxt;
     bool flipped = printerFlipActive();
     if (!flipped)
-        printStartupLogo();
+        printStartupLogo(false);
     printer.justify('C');
     if (flipped)
         printer.println(F("Hint for the badge"));
@@ -56,7 +57,8 @@ void contestQrLoop()
         printer.println(F("Hint for the badge"));
     printer.feed(2);
     if (flipped)
-        printStartupLogo();
+        printStartupLogo(false);
+    mirrorPrint(Paper::Timed, content);
     applyPrinterSettings();
 
     nextAt += interval;

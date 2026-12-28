@@ -1,15 +1,18 @@
 #include "PrintHelpers.h"
+#include "PrintMirror.h"
 #include "Bontastic_Thermal.h"
 #include "PrinterControl.h"
 #include "src/printer/assets/40c3.h"
 #include "MeshtasticBLELogger.h"
 #include "EmojiTable.h"
+#include <atomic>
 #include <time.h>
 #include <vector>
 #include <sstream>
 
 HardwareSerial &printerUart = Serial2;
 Bontastic_Thermal printer(&printerUart);
+static std::atomic<int> idleTxSpace{0};
 
 static SemaphoreHandle_t printMutex = xSemaphoreCreateRecursiveMutex();
 
@@ -62,12 +65,18 @@ void gsV0WithUpsideDown(uint16_t widthBytes, uint16_t height, const uint8_t *dat
     printer.gsV0(0, widthBytes, height, reinterpret_cast<const uint8_t *>(flipped.data()), flipped.size());
 }
 
+bool printerTxBusy()
+{
+    return printerUart.availableForWrite() < idleTxSpace.load();
+}
+
 void updatePrinterPins(int rx, int tx)
 {
     PrintJob job;
     printerUart.end();
-    printerUart.setTxBufferSize(printerTxCapacity);
+    printerUart.setTxBufferSize(1024);
     printerUart.begin(9600, SERIAL_8N1, rx, tx);
+    idleTxSpace = printerUart.availableForWrite();
     printer.begin();
     applyPrinterSettings();
 }
@@ -78,12 +87,14 @@ void printerSetup()
     updatePrinterPins(settings.printerRxPin, settings.printerTxPin);
 }
 
-void printStartupLogo()
+void printStartupLogo(bool standalone)
 {
     PrintJob job;
     bleLog("Printing 40C3 logo");
     gsV0WithUpsideDown(x40c3_width / 8, x40c3_height, x40c3_data, sizeof(x40c3_data), printerFlipActive());
     printer.feed(2);
+    if (standalone)
+        mirrorPrint(Paper::Logo);
 }
 
 std::string processTextForPrinter(const std::string &utf8)
@@ -327,6 +338,13 @@ void printTextMessage(const uint8_t *data, size_t size, const char *sender, uint
         }
     }
     printer.feed(1);
+    std::string message = senderStr + '\0' + timeBuf + " " + tag + '\0';
+    for (const auto &line : lines)
+    {
+        message += line.c_str();
+        message += '\n';
+    }
+    mirrorPrint(Paper::Mesh, message);
 }
 
 void printPosition(double lat, double lon, int32_t alt)
@@ -343,6 +361,7 @@ void printNodeInfo(uint32_t num, const char *name)
     printer.print(num);
     printer.print(" ");
     printer.println(name);
+    mirrorPrint(Paper::Info, "NODE " + std::to_string(num) + " " + (name ? name : ""));
 }
 
 void printBinaryPayload(const uint8_t *data, size_t size)
@@ -358,4 +377,7 @@ void printInfo(const char *label, const char *value)
     printer.print(label);
     printer.print(": ");
     printer.println(value);
+    std::string key = label ? label : "";
+    bool pin = key == "MESH_PIN" || key == "MC_PIN";
+    mirrorPrint(Paper::Info, key + ": " + (pin ? "******" : (value ? value : "")));
 }

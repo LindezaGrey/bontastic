@@ -7,6 +7,7 @@
 #include <atomic>
 #include <string>
 #include "PrintHelpers.h"
+#include "PrintMirror.h"
 #include "Bontastic_Thermal.h"
 #include "MeshtasticBLELogger.h"
 
@@ -733,6 +734,7 @@ static void applyFeed()
     }
     PrintJob job;
     printer.feed(rows);
+    mirrorPrint(Paper::Feed, std::to_string(rows));
     printerSettings.feedRows = 0;
     syncField(Feed, true);
 }
@@ -749,6 +751,7 @@ static void handleWrite(uint8_t field, const std::string &payload)
         std::string processed = processTextForPrinter(payload);
         printStyledText(processed);
         printer.feed(2);
+        mirrorPrint(Paper::Text, processed);
         return;
     }
     if (field == PrintQr)
@@ -760,6 +763,7 @@ static void handleWrite(uint8_t field, const std::string &payload)
         printer.qrStoreData(reinterpret_cast<const uint8_t *>(payload.data()), payload.size());
         printer.qrPrint();
         printer.feed(2);
+        mirrorPrint(Paper::Qr, payload);
         return;
     }
     if (fieldIsString(field))
@@ -844,6 +848,7 @@ class PrinterServerCallbacks : public NimBLEServerCallbacks
 
     void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override
     {
+        disconnectPrintMirror();
         bleLogSetEnabled(false);
         NimBLEDevice::startAdvertising();
     }
@@ -957,6 +962,7 @@ void setupPrinterControl()
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
 
+    setupPrintMirror(service);
     service->start();
     loadSettings();
     pinMode(printerSettings.printerErrorPin, INPUT);
@@ -988,8 +994,7 @@ void printerControlLoop()
 {
     if (ledAvailable())
     {
-        size_t freeBytes = (size_t)printerUart.availableForWrite();
-        bool busy = freeBytes < printerTxCapacity;
+        bool busy = printerTxBusy();
         if (busy)
         {
             ledSettleStart = millis();

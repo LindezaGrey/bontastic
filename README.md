@@ -57,10 +57,11 @@ Controls depend on the firmware. After upgrading, reload the page and reconnect 
 - **Timed QR** uses a saved interval in minutes and up to 199 bytes of content. Set the interval to zero to disable it. The first timed sheet is due after one interval.
 - **Settings → Pins** controls the 180° mount rotation and tests the configured UART pins. Mount rotation defaults to on. The existing upside-down text option also enables rotation.
 - **Settings → Heat → Calibration sweep** prints labeled density or heating samples and restores the original value after completion or cancellation. Keep Bluetooth connected until restoration finishes. If the link drops, check the last setting before printing again.
-- **Feed → Print virtual receipt** sends the current strip as raster data. The strip shows jobs from this page. Incoming radio messages go to the printer and serial console.
+- While connected, the 3D roll also shows incoming Meshtastic and MeshCore messages, timed QR prints and printed settings. **Status → Activity** shows “Live paper connected” when the firmware supports it. The roll only receives new prints during the connection. Pairing PINs are masked on the virtual paper.
+- **Feed → Print virtual receipt** sends a snapshot of the current strip as raster data and adds the printed copy to the roll.
 - **Status** lets you flush the printer buffer or reboot the ESP32. Confirm the reboot and select **Connect printer** again when the device restarts.
 
-The Bluetooth service is open. Connected clients can read settings, print raw data, probe UART pins and reboot the device. Pairing PIN changes print on paper and appear in BLE logs. The web log masks the values.
+The Bluetooth service is open. Connected clients can subscribe to printed messages including direct messages, read settings, print raw data, probe UART pins and reboot the device. Pairing PIN changes print on paper and appear in BLE logs. The web log masks the values.
 
 ### Bluetooth tools
 

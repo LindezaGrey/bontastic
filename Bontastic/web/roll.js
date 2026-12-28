@@ -14,10 +14,10 @@ function section(image) {
   const paper=new T.Mesh(geom,new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:.88,color:0xfffdf5}))
   paper.userData.action='print'
   const {position,normal,uv}=geom.attributes
-  paper.place=offset=>{
-    const start=Math.max(0,offset)
+  paper.place=(offset,margin=0)=>{
+    const start=Math.max(margin,offset)
     const end=offset+length
-    paper.visible=end>0
+    paper.visible=end>margin
     if(!paper.visible) return
     const curved=Math.max(0,Math.min(bend,end)-start)
     const steps=curved && end>bend ? rows-1 : rows
@@ -43,7 +43,7 @@ function section(image) {
 
 export function paperRoll() {
   const group=new T.Group()
-  let length=0, motion
+  let length=0, motion, leader
   function empty() {
     for(const piece of group.children) {
       piece.material.map.dispose()
@@ -51,6 +51,7 @@ export function paperRoll() {
       piece.geometry.dispose()
     }
     group.clear()
+    leader=null
     group.position.y=0
     group.position.z=0
     length=0
@@ -58,8 +59,9 @@ export function paperRoll() {
   function place(advance) {
     let edge=advance
     for(const piece of group.children) {
+      if(piece===leader) continue
       edge-=piece.length
-      piece.place(edge)
+      piece.place(edge+leader.length,leader.length)
     }
   }
   function finish() {
@@ -69,6 +71,17 @@ export function paperRoll() {
   }
   function add(image,duration) {
     finish()
+    if(!leader) {
+      const margin=document.createElement('canvas')
+      margin.width=1
+      margin.height=40
+      const ctx=margin.getContext('2d')
+      ctx.fillStyle='white'
+      ctx.fillRect(0,0,1,margin.height)
+      leader=section(margin)
+      leader.place(0)
+      group.add(leader)
+    }
     const piece=section(image)
     group.add(piece)
     const from=length
