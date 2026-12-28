@@ -37,15 +37,19 @@ const char *firmwareRevUuid = "2a26";
 const char *softwareRevUuid = "2a28";
 
 static uint32_t wantConfigId;
+static NimBLEClient *client;
+static bool meshReady;
 static NimBLERemoteCharacteristic *fromRadio;
 static NimBLERemoteCharacteristic *toRadio;
-static NimBLERemoteCharacteristic *fromNum;
 static volatile bool fromRadioPending;
 static const int maxNotifyQueue = 8;
 static volatile int notifyQueueCount;
 static volatile bool configComplete = false;
 
-volatile bool meshtasticConnected;
+bool meshConnected()
+{
+  return meshReady && client->isConnected();
+}
 
 bool readFromRadioPacket(std::string &packet)
 {
@@ -145,7 +149,7 @@ void decodeFromRadioPacket(const std::string &packet)
 
 void drainFromRadio()
 {
-  while (true)
+  while (client->isConnected())
   {
     std::string packet;
     if (!readFromRadioPacket(packet))
@@ -161,13 +165,11 @@ class ClientCallbacks : public NimBLEClientCallbacks
 {
   void onConnect(NimBLEClient *) override
   {
-    meshtasticConnected = true;
     bleLog("Meshtastic connected");
   }
 
   void onDisconnect(NimBLEClient *, int) override
   {
-    meshtasticConnected = false;
     bleLog("Meshtastic disconnected");
   }
 
@@ -183,6 +185,21 @@ class ClientCallbacks : public NimBLEClientCallbacks
     bleLog("Bonded");
   }
 } clientCallbacks;
+
+class MeshScanCallbacks : public NimBLEScanCallbacks
+{
+public:
+  std::string name;
+  NimBLEAddress address{};
+  unsigned reports = 0;
+
+  void onResult(const NimBLEAdvertisedDevice *device) override
+  {
+    ++reports;
+    if (address.isNull() && device->getName() == name)
+      address = device->getAddress();
+  }
+} meshScan;
 
 void setup()
 {
@@ -204,34 +221,56 @@ void setup()
   NimBLEDevice::setMTU(512);
   NimBLEDevice::setSecurityAuth(false, false, false);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_KEYBOARD_ONLY);
+  connectMesh(true);
+}
+
+void connectMesh(bool startup)
+{
+  meshReady = false;
+  if (client && client->isConnected())
+  {
+    client->disconnect();
+    unsigned long start = millis();
+    while (client->getConnHandle() != BLE_HS_CONN_HANDLE_NONE && millis() - start < 3000)
+      delay(10);
+    if (client->getConnHandle() != BLE_HS_CONN_HANDLE_NONE)
+    {
+      bleLog("Mesh disconnect failed");
+      return;
+    }
+  }
+
+  fromRadio = toRadio = nullptr;
+  fromRadioPending = false;
+  notifyQueueCount = 0;
+  configComplete = false;
+  nodeNames.clear();
+  channelIndices.clear();
   NimBLEDevice::setSecurityPasskey(atoi(getPrinterSettings().meshPin));
 
   NimBLEScan *scan = NimBLEDevice::getScan();
   scan->setActiveScan(true);
-  NimBLEScanResults results = scan->getResults(5 * 1000, false);
-  bleLog("Scan completed");
-
-  const NimBLEAdvertisedDevice *targetDevice = nullptr;
-  const char *targetName = getPrinterSettings().meshName;
-  for (int i = 0; i < results.getCount(); ++i)
+  scan->setScanCallbacks(&meshScan);
+  scan->setMaxResults(0);
+  meshScan.name = getPrinterSettings().meshName;
+  meshScan.address = NimBLEAddress{};
+  const int attempts = startup ? 1 : 3;
+  for (int i = 1; i <= attempts && meshScan.address.isNull(); ++i)
   {
-    const NimBLEAdvertisedDevice *device = results.getDevice(i);
-    std::string name = device->getName();
-    if (name == targetName)
-    {
-      targetDevice = device;
-      bleLogf("Target %s %s", device->getAddress().toString().c_str(), name.c_str());
-      break;
-    }
+    meshScan.reports = 0;
+    scan->getResults(5000, false);
+    bleLogf("Scan %d/%d: %u reports", i, attempts, meshScan.reports);
   }
 
-  if (!targetDevice)
+  if (meshScan.address.isNull())
   {
     bleLog("Target not found");
     return;
   }
+  bleLogf("Target %s %s", meshScan.address.toString().c_str(), meshScan.name.c_str());
 
-  NimBLEClient *client = NimBLEDevice::createClient();
+  if (!client)
+    client = NimBLEDevice::createClient();
   if (!client)
   {
     bleLog("Client create failed");
@@ -240,14 +279,20 @@ void setup()
 
   client->setClientCallbacks(&clientCallbacks, false);
   bleLog("Connecting");
-  if (!client->connect(targetDevice))
+  if (!client->connect(meshScan.address))
   {
     bleLog("Connect failed");
-    NimBLEDevice::deleteClient(client);
     return;
   }
 
-  NimBLERemoteService *deviceInfo = client->getService(deviceInfoServiceUuid);
+  meshReady = configureMesh(startup);
+  if (!meshReady && client->isConnected())
+    client->disconnect();
+}
+
+bool configureMesh(bool startup)
+{
+  NimBLERemoteService *deviceInfo = startup ? client->getService(deviceInfoServiceUuid) : nullptr;
   if (deviceInfo)
   {
     bleLog("DeviceInformationService");
@@ -275,49 +320,56 @@ void setup()
   if (!client->secureConnection())
   {
     bleLog("Secure start failed");
+    return false;
   }
 
   NimBLERemoteService *service = client->getService(targetService);
   if (!service)
   {
     bleLog("Service not found");
-    return;
+    return false;
   }
 
   bleLogf("Service %s", targetService);
 
   fromRadio = service->getCharacteristic(uuidFromRadio);
   toRadio = service->getCharacteristic(uuidToRadio);
-  fromNum = service->getCharacteristic(uuidFromNum);
+  auto *fromNum = service->getCharacteristic(uuidFromNum);
+  if (!fromRadio || !toRadio || !fromNum)
+  {
+    bleLog("Mesh characteristic missing");
+    return false;
+  }
 
   meshtastic_ToRadio req = meshtastic_ToRadio_init_zero;
   req.which_payload_variant = meshtastic_ToRadio_want_config_id_tag;
-  req.want_config_id = wantConfigId++;
+  req.want_config_id = ++wantConfigId;
 
   uint8_t buffer[16];
   pb_ostream_t ostream = pb_ostream_from_buffer(buffer, sizeof(buffer));
   if (!pb_encode(&ostream, meshtastic_ToRadio_fields, &req))
   {
     bleLog("Start config encode failed");
-    return;
+    return false;
   }
 
   bleLog("Request config");
   if (!toRadio->writeValue(buffer, ostream.bytes_written, true))
   {
     bleLog("Start config failed");
-    return;
+    return false;
   }
 
   bleLog("Reading FromRadio");
   unsigned long startConfig = millis();
-  while (!configComplete && millis() - startConfig < 10000)
+  while (client->isConnected() && !configComplete && millis() - startConfig < 10000)
   {
     drainFromRadio();
     delay(100);
   }
 
-  printStartupLogo();
+  if (startup)
+    printStartupLogo();
 
   auto notifyCallback = [](NimBLERemoteCharacteristic *characteristic, uint8_t *, size_t, bool isNotify)
   {
@@ -340,14 +392,16 @@ void setup()
   if (!fromNum->subscribe(true, notifyCallback, true))
   {
     bleLog("FromNum subscribe failed");
+    return false;
   }
+  return true;
 }
 
 void sendMeshtasticNotification(const char *message)
 {
-  if (!toRadio)
+  if (!meshConnected())
   {
-    bleLog("Cannot send notification: toRadio not set");
+    bleLog("Cannot send notification: mesh offline");
     return;
   }
 
@@ -415,7 +469,7 @@ void loop()
   contestQrLoop();
 #endif
 
-  if (fromRadioPending)
+  if (meshConnected() && fromRadioPending)
   {
     fromRadioPending = false;
     int count = notifyQueueCount;

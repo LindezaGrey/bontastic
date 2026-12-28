@@ -3,6 +3,8 @@
 #include <NimBLEAdvertising.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+#include <Ticker.h>
+#include <atomic>
 #include <string>
 #include "PrintHelpers.h"
 #include "Bontastic_Thermal.h"
@@ -10,7 +12,6 @@
 
 extern const char *localDeviceName;
 extern Bontastic_Thermal printer;
-extern volatile bool meshtasticConnected;
 
 static const char *serviceUuid = "5a1a0001-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *fieldUuids[] = {
@@ -66,6 +67,7 @@ static const char *meshLinkUuid = "5a1a0015-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *bitmapUuid = "5a1a0016-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *logUuid = "5a1a0017-8f19-4a86-9a9e-7b4f7f9b0002";
 static const char *printerStatusUuid = "5a1a0018-8f19-4a86-9a9e-7b4f7f9b0002";
+static const char *deviceCommandUuid = "5a1a0021-8f19-4a86-9a9e-7b4f7f9b0002";
 
 static NimBLEServer *printerServer;
 static NimBLECharacteristic *characteristics[FieldCount];
@@ -73,7 +75,9 @@ static NimBLECharacteristic *meshLinkCharacteristic;
 static NimBLECharacteristic *bitmapCharacteristic;
 static NimBLECharacteristic *logCharacteristic;
 static NimBLECharacteristic *printerStatusCharacteristic;
+static NimBLECharacteristic *deviceCommandCharacteristic;
 static bool lastMeshLink;
+static std::atomic<bool> reconnectRequested{false};
 static bool lastPrinterErrorState = false;
 static const PrinterSettings defaultSettings{11, 120, 40, 10, 2, 30, 0, 0, 0, 0, 0, 2, 23, "MO1_1dfd", "123456", 1, 2, 22};
 static PrinterSettings printerSettings = defaultSettings;
@@ -161,13 +165,14 @@ static void handleBitmapChunk(const uint8_t *data, size_t len)
     }
 }
 
-static void syncMeshLink(bool notify)
+static void syncMeshLink(bool linked, bool notify)
 {
     if (!meshLinkCharacteristic)
     {
         return;
     }
-    meshLinkCharacteristic->setValue(meshtasticConnected ? "1" : "0");
+    lastMeshLink = linked;
+    meshLinkCharacteristic->setValue(linked ? "1" : "0");
     if (notify)
     {
         meshLinkCharacteristic->notify();
@@ -654,6 +659,22 @@ class BitmapCallbacks : public NimBLECharacteristicCallbacks
 
 static BitmapCallbacks bitmapCallbacks;
 
+class DeviceCommandCallbacks : public NimBLECharacteristicCallbacks
+{
+    Ticker rebootTimer;
+
+    void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &) override
+    {
+        std::string command = c->getValue();
+        if (command == "reconnect")
+            reconnectRequested = true;
+        else if (command == "reboot")
+            rebootTimer.once_ms(250, [] { ESP.restart(); });
+    }
+};
+
+static DeviceCommandCallbacks deviceCommandCallbacks;
+
 void setupPrinterControl()
 {
     if (printerServer)
@@ -679,8 +700,7 @@ void setupPrinterControl()
     }
 
     meshLinkCharacteristic = service->createCharacteristic(meshLinkUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-    lastMeshLink = meshtasticConnected;
-    syncMeshLink(false);
+    syncMeshLink(false, false);
 
     bitmapCharacteristic = service->createCharacteristic(bitmapUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     bitmapCharacteristic->setCallbacks(&bitmapCallbacks);
@@ -690,6 +710,9 @@ void setupPrinterControl()
 
     printerStatusCharacteristic = service->createCharacteristic(printerStatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
     printerStatusCharacteristic->setValue(lastPrinterErrorState ? "1" : "0");
+
+    deviceCommandCharacteristic = service->createCharacteristic(deviceCommandUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
+    deviceCommandCharacteristic->setCallbacks(&deviceCommandCallbacks);
 
     service->start();
     loadSettings();
@@ -716,11 +739,17 @@ void setupPrinterControl()
 
 void printerControlLoop()
 {
-    bool linked = meshtasticConnected;
+    if (reconnectRequested)
+    {
+        syncMeshLink(false, true);
+        connectMesh(false);
+        reconnectRequested = false;
+        deviceCommandCharacteristic->notify(std::string(meshConnected() ? "connected" : "failed"));
+    }
+    bool linked = meshConnected();
     if (linked != lastMeshLink)
     {
-        lastMeshLink = linked;
-        syncMeshLink(true);
+        syncMeshLink(linked, true);
     }
 
     bool currentErrorState = (digitalRead(printerSettings.printerErrorPin) == HIGH);

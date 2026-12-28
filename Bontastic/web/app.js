@@ -23,6 +23,8 @@ const app=createApp({
     const mesh=ref(false),out=ref(false),preview=ref(''),last=ref(''),sample=ref(''),problem=ref('')
     const message=computed(()=>['mesh','channel','direct'].includes(job.type))
     const supports=key=>!available.value || available.value.includes(key)
+    const canControl=computed(()=>!!device.value && supports('deviceCommand'))
+    const command=ref('')
     const protocols=['Meshtastic','MeshCore']
     const protocol=computed(()=>protocols[s.meshProtocol] || 'Unknown')
     const restart=computed(()=>!!device.value && initialProtocol.value!==s.meshProtocol)
@@ -59,13 +61,19 @@ const app=createApp({
       if(key==='log') log(value.replace(/(MESH_PIN|MC_PIN):.*/gi,'$1 ••••'))
       else if(key==='printerStatus') out.value=!!value
       else if(key==='meshConnected') mesh.value=!!value
+      else if(key==='deviceCommand' && command.value==='reconnect') {
+        command.value=''
+        mesh.value=value==='connected'
+        toast(mesh.value?'Mesh reconnected.':'Mesh reconnect failed. Check Status for details.')
+      }
       else if(key in s) {
         s[key]=value
         if(active) active[key]=value
       }
     }
     const link=printerLink(update,()=>{
-      if(device.value) toast('Disconnected. Simulator active.')
+      if(device.value) toast(command.value==='reboot'?'ESP32 disconnected. Connect again after it restarts.':'Disconnected. Simulator active.')
+      command.value=''
       Object.assign(s,saved)
       mesh.value=savedStatus.mesh
       out.value=savedStatus.out
@@ -92,6 +100,29 @@ const app=createApp({
         if(e.name!=='NotFoundError') toast(e.message)
       } finally {connecting.value=false}
     }
+    async function control(action) {
+      if(!canControl.value || busy.value || command.value==='reboot' || command.value===action) return
+      if(action==='reboot' && !confirm('Reboot the ESP32? Bluetooth will disconnect.')) return
+      command.value=action
+      const session=active
+      try {
+        await link.send('deviceCommand',action)
+        if(active===session && command.value===action) toast(action==='reboot'?'Reboot requested.':'Mesh reconnect requested.')
+      } catch(e) {
+        if(active===session) {
+          command.value=''
+          toast(e.message)
+        }
+      }
+    }
+    watch(command,(action,_,cleanup)=>{
+      if(!action) return
+      const timeout=setTimeout(()=>{
+        command.value=''
+        toast('No response from the printer. Check Status.')
+      },60000)
+      cleanup(()=>clearTimeout(timeout))
+    })
     async function change(key) {
       const value=s[key]
       const max=key in pins?40:key==='contestMin'?255:null
@@ -257,7 +288,7 @@ const app=createApp({
         last.value=paperImages()[0]
       }
     })
-    return {s,job,tabs,titles,tools,heat,pins,formats,styles,options,templates,section,panel,notice,events,effects,hex,length,lastCut,lines,busy,progress,device,connecting,supports,protocol,restart,ready,moving,exploded,fallback,mesh,out,preview,last,sample,problem,message,networks,validLines,states,show,view,connect,change,decorate,upload,convert,cutPaper,rollImages,millimeters,run}
+    return {s,job,tabs,titles,tools,heat,pins,formats,styles,options,templates,section,panel,notice,events,effects,hex,length,lastCut,lines,busy,progress,device,connecting,supports,canControl,command,control,protocol,restart,ready,moving,exploded,fallback,mesh,out,preview,last,sample,problem,message,networks,validLines,states,show,view,connect,change,decorate,upload,convert,cutPaper,rollImages,millimeters,run}
   }
 })
 app.component('icon',{props:['name'],template:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use :href="\'assets/icons.svg#\'+name"/></svg>'})

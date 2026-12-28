@@ -96,8 +96,9 @@
               <label v-for="(name,key) in pins">{{name}} GPIO<input type="number" min="0" max="40" v-model.number="s[key]" @change="change(key)"></label>
             </template>
           </fieldset>
-          <fieldset v-if="panel==='mesh'" :disabled="busy || connecting">
+          <fieldset v-if="panel==='mesh'" :disabled="busy || connecting || !!command">
             <div class="state" :class="mesh?'ok':'muted'"><icon name="Radio"></icon>Mesh link<strong>{{mesh?'Online':'Offline'}}</strong></div>
+            <button v-if="canControl" class="wide" @click="control('reconnect')"><icon name="Radio"></icon>{{command==='reconnect'?'Reconnecting…':'Reconnect mesh'}}</button>
             <label v-if="supports('meshProtocol')">Protocol<select aria-label="Protocol" v-model.number="s.meshProtocol" @change="change('meshProtocol')"><option :value="0">Meshtastic</option><option :value="1">MeshCore</option></select></label>
             <div v-else class="state">Protocol<strong>Meshtastic only</strong></div>
             <p v-if="restart" class="pin-note" role="status">Restart the printer to use {{protocol}}.</p>
@@ -121,6 +122,7 @@
             <div class="state" v-for="[icon,title,value,flag] in states" :class="flag"><icon :name="icon"></icon>{{title}}<strong>{{value}}</strong></div>
             <button class="state" @click="show('mesh')"><icon name="Cpu"></icon>Mesh settings<strong>{{protocol}}{{restart?' · Restart':''}}</strong></button>
             <div class="state"><icon name="Bluetooth"></icon>Bluetooth<strong>{{device?'Connected':'Disconnected'}}</strong></div>
+            <button v-if="canControl" class="state" :disabled="busy || command==='reboot'" @click="control('reboot')"><icon name="RotateCcw"></icon>{{command==='reboot'?'Rebooting…':'Reboot ESP32'}}<strong aria-hidden="true">›</strong></button>
             <div v-if="!device && !connecting" class="row switches">
               <label class="inline"><input type="checkbox" v-model="out">Paper out</label>
               <label class="inline"><input type="checkbox" v-model="mesh">Mesh online</label>

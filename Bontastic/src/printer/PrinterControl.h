@@ -24,6 +24,8 @@ struct PrinterSettings
     uint8_t printerErrorPin;
 };
 
+void connectMesh(bool startup);
+bool meshConnected();
 void sendMeshtasticNotification(const char *message);
 
 void setupPrinterControl();

@@ -3,14 +3,15 @@ const common = {
   heatDots:0x02, heatTime:0x03, heatInterval:0x04, density:0x05, breakTime:0x06,
   lineHeight:0x07, font:0x08, size:0x09, justify:0x0a, decorations:0x0b, feed:0x0c,
   charset:0x0d, codePage:0x0e, printText:0x0f, meshName:0x10, meshPin:0x11,
-  meshConnected:0x15, bitmap:0x16, log:0x17, printerStatus:0x18, printerErrorPin:0x19
+  meshConnected:0x15, bitmap:0x16, log:0x17, printerStatus:0x18, printerErrorPin:0x19,
+  deviceCommand:0x21
 }
 const legacy = {printerRxPin:0x12, printerTxPin:0x13, printQr:0x14}
 const multiMesh = {
   meshProtocol:0x12, contestMin:0x13, contestQR:0x14,
   printerRxPin:0x1b, printerTxPin:0x1c, printQr:0x1d, mcName:0x1f, mcPin:0x20
 }
-const strings=['meshName','meshPin','mcName','mcPin','contestQR','log']
+const strings=['meshName','meshPin','mcName','mcPin','contestQR','log','deviceCommand']
 const commands=['printText','printQr','bitmap']
 const decoder=new TextDecoder(), encoder=new TextEncoder()
 export const bytes = value=>encoder.encode(String(value))
